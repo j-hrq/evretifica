@@ -385,10 +385,12 @@ export function Orcamentos() {
                   <TableCell className="font-mono font-medium">
                     {orc.numero}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="md:whitespace-normal">
                     {orc.veiculo.placa} - {orc.veiculo.modelo}
                   </TableCell>
-                  <TableCell>{orc.cliente.pessoa.nome}</TableCell>
+                  <TableCell className="md:whitespace-normal">
+                    {orc.cliente.pessoa.nome}
+                  </TableCell>
                   <TableCell>{formatarDataIsoParaBr(orc.data_emissao)}</TableCell>
                   <TableCell>
                     {formatarDataIsoParaBr(orc.data_vencimento)}
@@ -402,10 +404,11 @@ export function Orcamentos() {
                     {formatarMoedaCentavos(orc.total)}
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex justify-end gap-1.5">
                       <Button
                         variant="secondary"
                         size="sm"
+                        className="px-2.5"
                         onClick={() =>
                           window.open(
                             `/api/orcamentos/${orc.id}/pdf`,
@@ -420,6 +423,7 @@ export function Orcamentos() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="px-2.5"
                         onClick={() => abrirEdicao(orc)}
                       >
                         Editar
@@ -427,6 +431,7 @@ export function Orcamentos() {
                       <Button
                         variant="destructive"
                         size="sm"
+                        className="px-2.5"
                         onClick={() => {
                           setErroExclusao(null)
                           setOrcamentoParaExcluir(orc)

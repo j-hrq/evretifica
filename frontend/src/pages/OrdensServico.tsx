@@ -358,10 +358,12 @@ export function OrdensServico() {
                   <TableCell className="font-mono font-medium">
                     {osObj.numero}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="md:whitespace-normal">
                     {osObj.veiculo.placa} - {osObj.veiculo.modelo}
                   </TableCell>
-                  <TableCell>{osObj.cliente.pessoa.nome}</TableCell>
+                  <TableCell className="md:whitespace-normal">
+                    {osObj.cliente.pessoa.nome}
+                  </TableCell>
                   <TableCell>
                     {osObj.km_entrada !== null
                       ? osObj.km_entrada.toLocaleString("pt-BR")
@@ -377,10 +379,11 @@ export function OrdensServico() {
                     {formatarMoedaCentavos(osObj.total)}
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex justify-end gap-1.5">
                       <Button
                         variant="secondary"
                         size="sm"
+                        className="px-2.5"
                         onClick={() =>
                           window.open(
                             `/api/ordens-servico/${osObj.id}/pdf`,
@@ -395,6 +398,7 @@ export function OrdensServico() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="px-2.5"
                         onClick={() => abrirEdicao(osObj)}
                       >
                         Editar
@@ -402,6 +406,7 @@ export function OrdensServico() {
                       <Button
                         variant="destructive"
                         size="sm"
+                        className="px-2.5"
                         onClick={() => {
                           setErroExclusao(null)
                           setOsParaExcluir(osObj)
