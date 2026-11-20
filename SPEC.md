@@ -23,19 +23,20 @@ App web para uma oficina mecânica registrar clientes, veículos, orçamentos e 
 ## Escopo do MVP
 
 - Login e logout
-- CRUD de clientes, com pessoa física ou jurídica e telefones
+- CRUD de clientes, com pessoa física ou jurídica, endereço e telefones
 - CRUD de marcas de veículo
 - CRUD de veículos (cada veículo pertence a um cliente e tem uma marca)
 - CRUD de itens (categorias de serviço que entram em orçamentos e OS)
-- CRUD de orçamentos, com número, validade, itens e campo de descrição (observações)
-- CRUD de ordens de serviço, com número, km de entrada, itens e campo de descrição (observações)
+- CRUD de orçamentos, com número, validade, itens, campo de descrição (observações) e geração de PDF
+- CRUD de ordens de serviço, com número, km de entrada, itens, campo de descrição (observações) e geração de PDF
+- Configuração dos dados da oficina (`ConfiguracaoSistema`, vinculada a `Pessoa`) para cabeçalho e rodapé dos PDFs
 - Listagens com busca e filtro por status
 
 ## Fora do MVP
 
 - Vínculo ou conversão entre orçamento e OS
 - Cadastro de usuários e permissões
-- PDF, impressão, envio por e-mail ou WhatsApp
+- Envio por e-mail ou WhatsApp
 - Financeiro, pagamentos, estoque de peças, nota fiscal
 - Várias oficinas, app mobile
 
@@ -56,13 +57,25 @@ Obrigatoriedade quase nunca foi informada; as marcações abaixo são premissas 
 - `email` — opcional
 - `pessoa_fisica_id` — FK para `PessoaFisica`, única
 - `pessoa_juridica_id` — FK para `PessoaJuridica`, única
-- Exatamente um dos dois preenchido (restrição `CHECK`): toda pessoa é física ou jurídica, portanto todo cliente e todo usuário têm CPF ou CNPJ
+- `endereco_id` — FK para `Endereco`, única, opcional
+- Exatamente um dos dois documentos preenchido (restrição `CHECK`): toda pessoa é física ou jurídica, portanto todo cliente, todo usuário e a oficina têm CPF ou CNPJ
 
 **PessoaFisica**
 - `cpf` — só dígitos, com validação dos dígitos verificadores; único
 
 **PessoaJuridica**
 - `cnpj` — só dígitos, com validação dos dígitos verificadores; único
+- `nome_fantasia` — texto (até 100 caracteres), opcional
+- `inscricao_estadual` — texto (até 30 caracteres), opcional
+
+**Endereco**
+- `logradouro` — texto (até 150 caracteres), opcional
+- `numero` — texto (até 20 caracteres), opcional
+- `complemento` — texto (até 100 caracteres), opcional
+- `bairro` — texto (até 100 caracteres), opcional
+- `cidade` — texto (até 100 caracteres), opcional
+- `estado` — UF com 2 caracteres, opcional
+- `cep` — texto (até 10 caracteres), opcional
 
 **Telefone**
 - `ddd` — 2 dígitos
@@ -80,6 +93,9 @@ Obrigatoriedade quase nunca foi informada; as marcações abaixo são premissas 
 - `pessoa_id` — obrigatório, único (FK `Pessoa`)
 - `login` — obrigatório e único
 - `senha` — obrigatória; guardada só como hash, nunca em texto puro
+
+**ConfiguracaoSistema** — registro único com os dados da oficina para emissão de documentos
+- `pessoa_id` — obrigatório, único (FK `Pessoa`)
 
 ### Veículos e itens
 
@@ -167,6 +183,8 @@ No código são `IntEnum`; o código numérico é o valor gravado em `status_id`
 
 - `Pessoa` 1 — 0..1 `Cliente`
 - `Pessoa` 1 — 0..1 `Usuario`
+- `Pessoa` 1 — 0..1 `ConfiguracaoSistema`
+- `Pessoa` 0..1 — 0..1 `Endereco` (cada endereço pertence a uma só pessoa)
 - `Pessoa` N — 1 `PessoaFisica` ou `PessoaJuridica` (exatamente uma; cada PF/PJ pertence a uma só pessoa)
 - `Pessoa` N — N `Telefone`, por `pessoa_telefone`
 - `Cliente` 1 — N `Veiculo`
@@ -187,7 +205,7 @@ No código são `IntEnum`; o código numérico é o valor gravado em `status_id`
 4. Validade do orçamento: o usuário informa `validade_dias`, e o vencimento é `data_emissao + validade_dias`, calculado. Não há mudança automática de status ao vencer.
 5. Cliente do documento: o backend preenche `cliente_id` com o dono atual do veículo ao criar o orçamento ou a OS e quando o `veiculo_id` do documento é trocado. Trocar o dono do veículo depois não altera `cliente_id` dos documentos existentes. A API não aceita `cliente_id` no envio.
 6. Exclusão bloqueada (409) quando houver vínculos: cliente com veículos, orçamentos ou OS; marca com veículos; veículo com orçamentos ou OS; item usado em alguma linha. Para tirar cliente, marca ou item de uso, use `ativo = false`: registros inativos não aparecem nos seletores de novos lançamentos, mas continuam nos registros antigos.
-7. Excluir um cliente sem vínculos também remove a sua pessoa (com PF/PJ e telefones), desde que a pessoa não esteja ligada a um usuário **(a confirmar)**.
+7. Excluir um cliente sem vínculos também remove a sua pessoa (com PF/PJ, endereço e telefones), desde que a pessoa não esteja ligada a um usuário nem à configuração do sistema **(a confirmar)**.
 8. CPF, CNPJ e placa são únicos.
 9. Toda rota, exceto o login, exige sessão.
 
@@ -195,15 +213,16 @@ No código são `IntEnum`; o código numérico é o valor gravado em `status_id`
 
 - **Login**
 - **Cada cadastro** (clientes, marcas, veículos, itens, orçamentos, OS): lista com busca, filtro de status (quando houver) e paginação; formulário de criar e editar; excluir (ou inativar) com confirmação.
-- **Cliente:** nome, e-mail, documento obrigatório (escolher CPF ou CNPJ), lista editável de telefones (DDD, número e tipo) e o campo ativo.
-- **Orçamento:** escolher o veículo (busca por placa ou cliente, mostrando o cliente); data de emissão; validade em dias, mostrando o vencimento; tabela de itens editável, onde cada linha tem item do cadastro, tipo, quantidade e valor unitário; total atualizado enquanto digita; campo de descrição. O número aparece depois de salvo.
-- **OS:** escolher o veículo; km de entrada; tabela de itens e total como no orçamento; campo de descrição. O número aparece depois de salva.
+- **Cliente:** nome, e-mail, documento obrigatório (escolher CPF ou CNPJ; quando CNPJ, permite nome fantasia e inscrição estadual), endereço opcional, lista editável de telefones (DDD, número e tipo) e o campo ativo.
+- **Orçamento:** escolher o veículo (busca por placa ou cliente, mostrando o cliente); data de emissão; validade em dias, mostrando o vencimento; tabela de itens editável, onde cada linha tem item do cadastro, tipo, quantidade e valor unitário; total atualizado enquanto digita; campo de descrição; botão para baixar PDF. O número aparece depois de salvo.
+- **OS:** escolher o veículo; km de entrada; tabela de itens e total como no orçamento; campo de descrição; botão para baixar PDF. O número aparece depois de salva.
+- **Configuração do sistema:** dados da empresa/oficina (`Pessoa` com CPF ou CNPJ, nome fantasia, inscrição estadual, endereço e telefones) com pré-visualização do cabeçalho do PDF, seletor de tema e status da API.
 
 ## API
 
-- JSON sob `/api`, REST: `/api/auth`, `/api/clientes`, `/api/marcas-veiculo`, `/api/veiculos`, `/api/itens`, `/api/orcamentos`, `/api/ordens-servico`.
+- JSON sob `/api`, REST: `/api/auth`, `/api/clientes`, `/api/marcas-veiculo`, `/api/veiculos`, `/api/itens`, `/api/orcamentos` (inclui `GET /api/orcamentos/{id}/pdf`), `/api/ordens-servico` (inclui `GET /api/ordens-servico/{id}/pdf`), `/api/configuracao-sistema` (`GET` e `PUT`).
 - Campos em snake_case, iguais aos do backend.
-- Cliente é enviado e recebido com a pessoa aninhada (nome, e-mail, CPF ou CNPJ e telefones). O backend grava `Pessoa`, `PessoaFisica` ou `PessoaJuridica`, `Telefone` e `pessoa_telefone` numa só transação. Não há rota própria de pessoa no MVP.
+- Cliente e configuração do sistema são enviados e recebidos com a pessoa aninhada (nome, e-mail, CPF ou CNPJ, nome fantasia, inscrição estadual, endereço e telefones). O backend grava `Pessoa`, `PessoaFisica` ou `PessoaJuridica`, `Endereco`, `Telefone` e `pessoa_telefone` numa só transação. Não há rota própria de pessoa no MVP.
 - Itens são enviados e recebidos dentro do orçamento ou da OS, não em rotas próprias.
 - `numero` e `cliente_id` de orçamentos e OS são só leitura.
 - Listagens aceitam `?q=` (busca; em orçamentos e OS também pelo número), `?status_id=` (quando houver), `?page=` e `?per_page=`.
@@ -247,7 +266,6 @@ Uma fatia por vez, cada uma com testes, em branch própria e commit pequeno.
 ## Questões em aberto
 
 - Como orçamento e OS se relacionam (conversão, vínculo ou nada).
-- Impressão ou PDF do orçamento e da OS.
 - Datas de abertura e fechamento da OS.
 - Se o km de entrada da OS atualiza o `km` do veículo.
 - Mais usuários e permissões, nas próximas atualizações.
