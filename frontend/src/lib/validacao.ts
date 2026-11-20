@@ -473,8 +473,8 @@ export interface ConfiguracaoSistemaPayload {
 }
 
 export interface ConfiguracaoSistemaOutput {
-  id: number
-  pessoa_id: number
+  id: number | null
+  pessoa_id: number | null
   pessoa: {
     id: number
     nome: string
@@ -494,7 +494,7 @@ export interface ConfiguracaoSistemaOutput {
     }[]
     data_criacao: string
     data_alteracao: string
-  }
-  data_criacao: string
-  data_alteracao: string
+  } | null
+  data_criacao: string | null
+  data_alteracao: string | null
 }

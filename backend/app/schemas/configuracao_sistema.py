@@ -12,8 +12,8 @@ class ConfiguracaoSistemaUpdate(BaseModel):
 class ConfiguracaoSistemaResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
-    pessoa_id: int
-    pessoa: PessoaOutput
-    data_criacao: datetime
-    data_alteracao: datetime
+    id: int | None = None
+    pessoa_id: int | None = None
+    pessoa: PessoaOutput | None = None
+    data_criacao: datetime | None = None
+    data_alteracao: datetime | None = None

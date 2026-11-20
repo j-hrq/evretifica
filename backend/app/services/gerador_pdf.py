@@ -94,12 +94,14 @@ def formatar_data(data: date | datetime | None) -> str:
     return data.strftime("%d/%m/%Y")
 
 
-def formatar_data_extenso(data: date | datetime, cidade: str) -> str:
+def formatar_data_extenso(data: date | datetime, cidade: str | None = None) -> str:
     dia = data.day
     mes = MESES_EXTENSO[data.month]
     ano = data.year
-    cidade_nome = cidade.strip() if cidade else "Feira de Santana"
-    return f"{cidade_nome}, {dia} de {mes} de {ano}"
+    cidade_nome = cidade.strip() if cidade else ""
+    if cidade_nome:
+        return f"{cidade_nome}, {dia} de {mes} de {ano}"
+    return f"{dia} de {mes} de {ano}"
 
 
 def _criar_estilos() -> dict[str, ParagraphStyle]:
@@ -228,16 +230,16 @@ def _criar_estilos() -> dict[str, ParagraphStyle]:
 
 
 def _montar_cabecalho_oficina(
-    oficina: ConfiguracaoSistema,
+    oficina: ConfiguracaoSistema | None,
     data_documento: date | datetime,
     estilos: dict[str, ParagraphStyle],
 ) -> Table:
-    p = oficina.pessoa
-    nome = (p.nome_fantasia or p.nome or "EVR RETÍFICA").upper()
-    doc_val = p.cnpj or p.cpf
+    p = oficina.pessoa if oficina is not None else None
+    nome = ((p.nome_fantasia or p.nome) if p is not None else "OFICINA").upper()
+    doc_val = (p.cnpj or p.cpf) if p is not None else None
     doc = f"CPF/CNPJ: {doc_val}" if doc_val else ""
 
-    end = p.endereco
+    end = p.endereco if p is not None else None
     end_partes = []
     if end and end.logradouro:
         linha1 = f"{end.logradouro}, {end.numero or 'S/N'}"
@@ -264,11 +266,11 @@ def _montar_cabecalho_oficina(
     col_esq_html += "<br/>".join(end_partes)
 
     col_dir_html = f"<b>{formatar_data(data_documento)}</b><br/>"
-    if p.email:
+    if p is not None and p.email:
         col_dir_html += f"{p.email}<br/>"
 
     telefone_exibido = None
-    if p.telefones:
+    if p is not None and p.telefones:
         tel_wpp = next((t for t in p.telefones if t.tipo_id == TipoTelefone.WHATSAPP), None)
         t_sel = tel_wpp or p.telefones[0]
         telefone_exibido = f"({t_sel.ddd}) {t_sel.telefone}"
@@ -447,8 +449,8 @@ def _divisor() -> HRFlowable:
 
 def _montar_bloco_assinaturas(
     data_documento: date | datetime,
-    cidade: str,
-    oficina: ConfiguracaoSistema,
+    cidade: str | None,
+    oficina: ConfiguracaoSistema | None,
     nome_cliente: str,
     estilos: dict[str, ParagraphStyle],
 ) -> list:
@@ -468,10 +470,10 @@ def _montar_bloco_assinaturas(
     )
     elementos.append(Spacer(1, 24))
 
-    p = oficina.pessoa
-    nome_oficina = (p.nome_fantasia or p.nome or "EVR RETÍFICA").upper()
+    p = oficina.pessoa if oficina is not None else None
+    nome_oficina = ((p.nome_fantasia or p.nome) if p is not None else "OFICINA").upper()
     linha_oficina = f"______________________________________<br/><b>{nome_oficina}</b>"
-    if p.nome_fantasia and p.nome and p.nome.upper() != nome_oficina:
+    if p is not None and p.nome_fantasia and p.nome and p.nome.upper() != nome_oficina:
         linha_oficina += f"<br/>{p.nome}"
 
     linha_cliente = f"______________________________________<br/><b>{nome_cliente}</b><br/>Cliente"
@@ -498,7 +500,7 @@ def _montar_bloco_assinaturas(
     return elementos
 
 
-def gerar_pdf_ordem_servico(os: OrdemServico, oficina: ConfiguracaoSistema) -> bytes:
+def gerar_pdf_ordem_servico(os: OrdemServico, oficina: ConfiguracaoSistema | None) -> bytes:
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -592,8 +594,8 @@ def gerar_pdf_ordem_servico(os: OrdemServico, oficina: ConfiguracaoSistema) -> b
     # 7. Assinaturas (KeepTogether para nunca quebrar)
     cidade_oficina = (
         oficina.pessoa.endereco.cidade
-        if oficina.pessoa.endereco and oficina.pessoa.endereco.cidade
-        else "Feira de Santana"
+        if oficina is not None and oficina.pessoa.endereco and oficina.pessoa.endereco.cidade
+        else None
     )
     story.append(
         KeepTogether(
@@ -612,7 +614,7 @@ def gerar_pdf_ordem_servico(os: OrdemServico, oficina: ConfiguracaoSistema) -> b
     return buffer.getvalue()
 
 
-def gerar_pdf_orcamento(orcamento: Orcamento, oficina: ConfiguracaoSistema) -> bytes:
+def gerar_pdf_orcamento(orcamento: Orcamento, oficina: ConfiguracaoSistema | None) -> bytes:
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -714,8 +716,8 @@ def gerar_pdf_orcamento(orcamento: Orcamento, oficina: ConfiguracaoSistema) -> b
     # 7. Assinaturas
     cidade_oficina = (
         oficina.pessoa.endereco.cidade
-        if oficina.pessoa.endereco and oficina.pessoa.endereco.cidade
-        else "Feira de Santana"
+        if oficina is not None and oficina.pessoa.endereco and oficina.pessoa.endereco.cidade
+        else None
     )
     story.append(
         KeepTogether(
