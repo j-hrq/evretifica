@@ -3,7 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { FileDown } from "lucide-react"
 import { useFieldArray, useForm } from "react-hook-form"
 import { CampoBuscaModal } from "@/components/CampoBuscaModal"
-import { Badge } from "@/components/ui/badge"
+// import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -347,7 +347,7 @@ export function OrdensServico() {
                 <TableHead>Veículo</TableHead>
                 <TableHead>Cliente</TableHead>
                 <TableHead>KM entrada</TableHead>
-                <TableHead>Status</TableHead>
+                {/* <TableHead>Status</TableHead> */}
                 <TableHead>Total</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
@@ -367,12 +367,12 @@ export function OrdensServico() {
                       ? osObj.km_entrada.toLocaleString("pt-BR")
                       : "-"}
                   </TableCell>
-                  <TableCell>
+                  {/* <TableCell>
                     <Badge variant="outline">
                       {SITUACAO_AVALIACAO_LABELS[osObj.status_id] ??
                         osObj.status_id}
                     </Badge>
-                  </TableCell>
+                  </TableCell> */}
                   <TableCell className="font-medium">
                     {formatarMoedaCentavos(osObj.total)}
                   </TableCell>

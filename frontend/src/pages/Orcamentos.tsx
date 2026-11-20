@@ -3,7 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { FileDown } from "lucide-react"
 import { useFieldArray, useForm } from "react-hook-form"
 import { CampoBuscaModal } from "@/components/CampoBuscaModal"
-import { Badge } from "@/components/ui/badge"
+// import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -374,7 +374,7 @@ export function Orcamentos() {
                 <TableHead>Cliente</TableHead>
                 <TableHead>Emissão</TableHead>
                 <TableHead>Vencimento</TableHead>
-                <TableHead>Status</TableHead>
+                {/* <TableHead>Status</TableHead> */}
                 <TableHead>Total</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
@@ -393,11 +393,11 @@ export function Orcamentos() {
                   <TableCell>
                     {formatarDataIsoParaBr(orc.data_vencimento)}
                   </TableCell>
-                  <TableCell>
+                  {/* <TableCell>
                     <Badge variant="outline">
                       {SITUACAO_AVALIACAO_LABELS[orc.status_id] ?? orc.status_id}
                     </Badge>
-                  </TableCell>
+                  </TableCell> */}
                   <TableCell className="font-medium">
                     {formatarMoedaCentavos(orc.total)}
                   </TableCell>
