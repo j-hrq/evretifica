@@ -9,7 +9,7 @@ from app.schemas.configuracao_sistema import (
 )
 from app.services.configuracao_sistema import (
     atualizar_configuracao_sistema,
-    obter_ou_criar_configuracao_sistema,
+    obter_configuracao_sistema,
 )
 
 router = APIRouter(
@@ -23,7 +23,9 @@ router = APIRouter(
 def obter(
     db: Session = Depends(get_db),  # noqa: B008
 ) -> ConfiguracaoSistemaResponse:
-    configuracao = obter_ou_criar_configuracao_sistema(db)
+    configuracao = obter_configuracao_sistema(db)
+    if configuracao is None:
+        return ConfiguracaoSistemaResponse()
     return ConfiguracaoSistemaResponse.model_validate(configuracao)
 
 

@@ -36,7 +36,7 @@ export function useAtualizarConfiguracaoSistema() {
       })
       if (!response.ok) {
         throw new Error(
-          await extrairErro(response, "Erro ao carregar dados da oficina."),
+          await extrairErro(response, "Erro ao salvar dados da oficina."),
         )
       }
       return response.json()

@@ -114,10 +114,10 @@ export function Configuracoes() {
   } = useForm<ConfiguracaoSistemaFormValues>({
     resolver: zodResolver(configuracaoSistemaFormSchema),
     defaultValues: {
-      nome: "EVR Retífica",
+      nome: "",
       email: "",
       tipo_documento: "cpf",
-      documento: "07712551529",
+      documento: "",
       nome_fantasia: "",
       inscricao_estadual: "",
       endereco: {
@@ -281,30 +281,43 @@ export function Configuracoes() {
                 <span className="text-sm font-bold tracking-tight text-foreground uppercase">
                   {valoresAtuais.nome_fantasia ||
                     valoresAtuais.nome ||
-                    "EVR RETÍFICA"}
+                    "NOME DA OFICINA"}
                 </span>
                 {valoresAtuais.documento && (
                   <span className="text-muted-foreground">
                     CPF/CNPJ: {valoresAtuais.documento}
                   </span>
                 )}
-                <span className="text-muted-foreground">
-                  {valoresAtuais.endereco.logradouro || "Rua São Salvador"}
-                  {valoresAtuais.endereco.numero
-                    ? `, ${valoresAtuais.endereco.numero}`
-                    : ", 1996"}
-                  {valoresAtuais.endereco.complemento
-                    ? ` - ${valoresAtuais.endereco.complemento}`
-                    : ""}
-                </span>
-                <span className="text-muted-foreground">
-                  {valoresAtuais.endereco.bairro || "35º BI"},{" "}
-                  {valoresAtuais.endereco.cidade || "Feira de Santana"}-
-                  {valoresAtuais.endereco.estado || "BA"}
-                </span>
-                <span className="text-muted-foreground">
-                  CEP {valoresAtuais.endereco.cep || "44094-060"}
-                </span>
+                {valoresAtuais.endereco.logradouro && (
+                  <span className="text-muted-foreground">
+                    {valoresAtuais.endereco.logradouro}
+                    {valoresAtuais.endereco.numero
+                      ? `, ${valoresAtuais.endereco.numero}`
+                      : ", S/N"}
+                    {valoresAtuais.endereco.complemento
+                      ? ` - ${valoresAtuais.endereco.complemento}`
+                      : ""}
+                  </span>
+                )}
+                {(valoresAtuais.endereco.bairro ||
+                  valoresAtuais.endereco.cidade) && (
+                  <span className="text-muted-foreground">
+                    {[
+                      valoresAtuais.endereco.bairro,
+                      valoresAtuais.endereco.cidade &&
+                      valoresAtuais.endereco.estado
+                        ? `${valoresAtuais.endereco.cidade}-${valoresAtuais.endereco.estado}`
+                        : valoresAtuais.endereco.cidade,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </span>
+                )}
+                {valoresAtuais.endereco.cep && (
+                  <span className="text-muted-foreground">
+                    CEP {valoresAtuais.endereco.cep}
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-col gap-0.5 text-xs sm:text-right">
@@ -338,7 +351,7 @@ export function Configuracoes() {
               </Label>
               <Input
                 id="nome"
-                placeholder="Ex: EVR Retífica"
+                placeholder="Ex: Oficina Central"
                 {...register("nome")}
               />
               {errors.nome && (
@@ -353,7 +366,7 @@ export function Configuracoes() {
               <Input
                 id="email"
                 type="email"
-                placeholder="evrretifica@gmail.com"
+                placeholder="contato@oficina.com.br"
                 {...register("email")}
               />
             </div>
@@ -393,7 +406,7 @@ export function Configuracoes() {
                   <Label htmlFor="nome_fantasia">Nome Fantasia</Label>
                   <Input
                     id="nome_fantasia"
-                    placeholder="Ex: EVR Retífica"
+                    placeholder="Ex: Oficina Central"
                     {...register("nome_fantasia")}
                   />
                 </div>
@@ -420,7 +433,7 @@ export function Configuracoes() {
                 <Label htmlFor="cep">CEP</Label>
                 <Input
                   id="cep"
-                  placeholder="44094-060"
+                  placeholder="00000-000"
                   {...register("endereco.cep")}
                 />
               </div>
@@ -429,7 +442,7 @@ export function Configuracoes() {
                 <Label htmlFor="logradouro">Logradouro / Rua</Label>
                 <Input
                   id="logradouro"
-                  placeholder="Rua São Salvador"
+                  placeholder="Rua Principal"
                   {...register("endereco.logradouro")}
                 />
               </div>
@@ -438,7 +451,7 @@ export function Configuracoes() {
                 <Label htmlFor="numero">Número</Label>
                 <Input
                   id="numero"
-                  placeholder="1996"
+                  placeholder="100"
                   {...register("endereco.numero")}
                 />
               </div>
@@ -456,7 +469,7 @@ export function Configuracoes() {
                 <Label htmlFor="bairro">Bairro</Label>
                 <Input
                   id="bairro"
-                  placeholder="35º BI"
+                  placeholder="Centro"
                   {...register("endereco.bairro")}
                 />
               </div>
@@ -465,7 +478,7 @@ export function Configuracoes() {
                 <Label htmlFor="cidade">Cidade</Label>
                 <Input
                   id="cidade"
-                  placeholder="Feira de Santana"
+                  placeholder="Cidade"
                   {...register("endereco.cidade")}
                 />
               </div>
@@ -474,7 +487,7 @@ export function Configuracoes() {
                 <Label htmlFor="estado">UF</Label>
                 <Input
                   id="estado"
-                  placeholder="BA"
+                  placeholder="UF"
                   maxLength={2}
                   {...register("endereco.estado")}
                 />
@@ -529,7 +542,7 @@ export function Configuracoes() {
                     <Label htmlFor={`telefones.${index}.ddd`}>DDD</Label>
                     <Input
                       id={`telefones.${index}.ddd`}
-                      placeholder="75"
+                      placeholder="11"
                       {...register(`telefones.${index}.ddd`)}
                     />
                     {errors.telefones?.[index]?.ddd && (
@@ -543,7 +556,7 @@ export function Configuracoes() {
                     <Label htmlFor={`telefones.${index}.telefone`}>Número</Label>
                     <Input
                       id={`telefones.${index}.telefone`}
-                      placeholder="991181598"
+                      placeholder="988887777"
                       {...register(`telefones.${index}.telefone`)}
                     />
                     {errors.telefones?.[index]?.telefone && (
