@@ -39,10 +39,14 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("nome_fantasia", sa.String(length=100), nullable=True))
         batch_op.add_column(sa.Column("inscricao_estadual", sa.String(length=30), nullable=True))
 
+    # O batch do SQLite recria "pessoa" (copia, DROP e rename). Com foreign_keys=ON,
+    # o DROP falha quando ha registros referenciando pessoa (cliente, usuario).
+    op.execute("PRAGMA foreign_keys=OFF")
     with op.batch_alter_table("pessoa") as batch_op:
         batch_op.add_column(sa.Column("endereco_id", sa.Integer(), nullable=True))
         batch_op.create_unique_constraint("uq_pessoa_endereco_id", ["endereco_id"])
         batch_op.create_foreign_key("fk_pessoa_endereco_id", "endereco", ["endereco_id"], ["id"])
+    op.execute("PRAGMA foreign_keys=ON")
 
     op.drop_table("configuracao_oficina")
     op.create_table(
@@ -82,10 +86,12 @@ def downgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
 
+    op.execute("PRAGMA foreign_keys=OFF")
     with op.batch_alter_table("pessoa") as batch_op:
         batch_op.drop_constraint("fk_pessoa_endereco_id", type_="foreignkey")
         batch_op.drop_constraint("uq_pessoa_endereco_id", type_="unique")
         batch_op.drop_column("endereco_id")
+    op.execute("PRAGMA foreign_keys=ON")
 
     with op.batch_alter_table("pessoa_juridica") as batch_op:
         batch_op.drop_column("inscricao_estadual")
