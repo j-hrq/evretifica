@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -11,14 +12,21 @@ from app.models.item import Item
 from app.models.pessoa import utc_now
 from app.models.veiculo import Veiculo
 
+if TYPE_CHECKING:
+    from app.models.orcamento import Orcamento
+
 
 class OrdemServico(Base):
     __tablename__ = "ordem_servico"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     numero: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    orcamento_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orcamento.id"), nullable=True, unique=True
+    )
     cliente_id: Mapped[int] = mapped_column(ForeignKey("cliente.id"), nullable=False)
-    veiculo_id: Mapped[int] = mapped_column(ForeignKey("veiculo.id"), nullable=False)
+    veiculo_id: Mapped[int | None] = mapped_column(ForeignKey("veiculo.id"), nullable=True)
+    motor_peca: Mapped[str | None] = mapped_column(String(150), nullable=True)
     km_entrada: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status_id: Mapped[int] = mapped_column(
         Integer, nullable=False, default=int(SituacaoAvaliacao.PENDENTE)
@@ -31,14 +39,21 @@ class OrdemServico(Base):
         DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
     )
 
+    orcamento: Mapped["Orcamento | None"] = relationship(
+        "Orcamento", back_populates="ordem_servico"
+    )
     cliente: Mapped[Cliente] = relationship("Cliente")
-    veiculo: Mapped[Veiculo] = relationship("Veiculo")
+    veiculo: Mapped[Veiculo | None] = relationship("Veiculo")
     itens: Mapped[list["ItemOrdemServico"]] = relationship(
         "ItemOrdemServico",
         back_populates="ordem_servico",
         cascade="all, delete-orphan",
         order_by="ItemOrdemServico.id",
     )
+
+    @property
+    def orcamento_numero(self) -> str | None:
+        return self.orcamento.numero if self.orcamento is not None else None
 
 
 class ItemOrdemServico(Base):
