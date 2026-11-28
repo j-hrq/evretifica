@@ -185,3 +185,41 @@ def test_migracao_preserva_dados_de_configuracao_oficina(
 
     command.upgrade(config, REVISAO_ENDERECO)
     _verificar_dados_preservados(url)
+
+
+def test_migracao_motor_peca_e_orcamento_id_em_ordem_servico(
+    alembic_config: tuple[Config, str],
+) -> None:
+    config, url = alembic_config
+    command.upgrade(config, "head")
+    _popular_pessoa_com_cliente(url)
+
+    agora = "2026-01-01 00:00:00"
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO orcamento "
+                "(id, numero, cliente_id, veiculo_id, motor_peca, status_id, data_emissao, "
+                "data_criacao, data_alteracao) "
+                "VALUES (1, '001-2026-ORC', 1, NULL, 'Cabeçote AP 1.8', 4, '2026-01-01', "
+                ":agora, :agora)"
+            ),
+            {"agora": agora},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO ordem_servico "
+                "(id, numero, orcamento_id, cliente_id, veiculo_id, motor_peca, status_id, "
+                "data_criacao, data_alteracao) "
+                "VALUES (1, '001-2026-OS', 1, 1, NULL, 'Cabeçote AP 1.8', 2, :agora, :agora)"
+            ),
+            {"agora": agora},
+        )
+    engine.dispose()
+
+    _verificar_dados_preservados(url)
+    command.downgrade(config, REVISAO_ENDERECO)
+    _verificar_dados_preservados(url)
+    command.upgrade(config, "head")
+    _verificar_dados_preservados(url)

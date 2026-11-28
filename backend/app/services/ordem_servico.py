@@ -140,14 +140,16 @@ def criar_ordem_servico(db: Session, dados: OrdemServicoInput) -> OrdemServico:
         orcamento = obter_orcamento(db, dados.orcamento_id)
         if orcamento.ordem_servico is not None:
             raise ConflitoError(
-                f"Este orçamento já possui a ordem de serviço {orcamento.ordem_servico.numero} vinculada."
+                f"Este orçamento já possui a ordem de serviço "
+                f"{orcamento.ordem_servico.numero} vinculada."
             )
         if orcamento.status_id in (
             int(SituacaoAvaliacao.RECUSADO),
             int(SituacaoAvaliacao.CANCELADO),
         ):
             raise ConflitoError(
-                "Não é possível gerar ordem de serviço a partir de um orçamento recusado ou cancelado."
+                "Não é possível gerar ordem de serviço a partir de um orçamento "
+                "recusado ou cancelado."
             )
 
     if dados.veiculo_id is not None:

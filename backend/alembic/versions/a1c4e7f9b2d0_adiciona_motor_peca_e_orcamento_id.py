@@ -41,9 +41,19 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("PRAGMA foreign_keys=OFF")
     bind = op.get_bind()
-    bind.execute(sa.text("DELETE FROM item_ordem_servico WHERE ordem_servico_id IN (SELECT id FROM ordem_servico WHERE veiculo_id IS NULL)"))
+    bind.execute(
+        sa.text(
+            "DELETE FROM item_ordem_servico WHERE ordem_servico_id IN "
+            "(SELECT id FROM ordem_servico WHERE veiculo_id IS NULL)"
+        )
+    )
     bind.execute(sa.text("DELETE FROM ordem_servico WHERE veiculo_id IS NULL"))
-    bind.execute(sa.text("DELETE FROM item_orcamento WHERE orcamento_id IN (SELECT id FROM orcamento WHERE veiculo_id IS NULL)"))
+    bind.execute(
+        sa.text(
+            "DELETE FROM item_orcamento WHERE orcamento_id IN "
+            "(SELECT id FROM orcamento WHERE veiculo_id IS NULL)"
+        )
+    )
     bind.execute(sa.text("DELETE FROM orcamento WHERE veiculo_id IS NULL"))
 
     with op.batch_alter_table("ordem_servico") as batch_op:

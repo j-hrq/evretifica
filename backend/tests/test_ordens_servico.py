@@ -69,7 +69,7 @@ def _criar_base(auth_client: TestClient) -> tuple[int, int, int, int, int]:
 def test_numeracao_independente_orc_os_virada_ano_e_sem_reutilizacao(
     auth_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, _, _, veiculo_id, item_id = _criar_base(auth_client)
+    c1_id, _, _, veiculo_id, item_id = _criar_base(auth_client)
 
     monkeypatch.setattr(
         os_service,
@@ -80,11 +80,21 @@ def test_numeracao_independente_orc_os_virada_ano_e_sem_reutilizacao(
     # Cria dois orçamentos em 2026 (001-2026-ORC e 002-2026-ORC)
     res_orc_1 = auth_client.post(
         "/api/orcamentos",
-        json={"veiculo_id": veiculo_id, "data_emissao": "2026-06-15", "itens": []},
+        json={
+            "cliente_id": c1_id,
+            "veiculo_id": veiculo_id,
+            "data_emissao": "2026-06-15",
+            "itens": [],
+        },
     )
     res_orc_2 = auth_client.post(
         "/api/orcamentos",
-        json={"veiculo_id": veiculo_id, "data_emissao": "2026-06-15", "itens": []},
+        json={
+            "cliente_id": c1_id,
+            "veiculo_id": veiculo_id,
+            "data_emissao": "2026-06-15",
+            "itens": [],
+        },
     )
     assert res_orc_1.json()["numero"] == "001-2026-ORC"
     assert res_orc_2.json()["numero"] == "002-2026-ORC"
@@ -93,6 +103,7 @@ def test_numeracao_independente_orc_os_virada_ano_e_sem_reutilizacao(
     res_os_1 = auth_client.post(
         "/api/ordens-servico",
         json={
+            "cliente_id": c1_id,
             "veiculo_id": veiculo_id,
             "km_entrada": 85400,
             "descricao": "Motor batendo pino",
@@ -119,7 +130,7 @@ def test_numeracao_independente_orc_os_virada_ano_e_sem_reutilizacao(
     # Próxima OS em 2026 não reutiliza o 001 -> recebe 002-2026-OS
     res_os_2 = auth_client.post(
         "/api/ordens-servico",
-        json={"veiculo_id": veiculo_id, "itens": []},
+        json={"cliente_id": c1_id, "veiculo_id": veiculo_id, "itens": []},
     )
     assert res_os_2.status_code == 201
     assert res_os_2.json()["numero"] == "002-2026-OS"
@@ -132,7 +143,7 @@ def test_numeracao_independente_orc_os_virada_ano_e_sem_reutilizacao(
     )
     res_os_2027 = auth_client.post(
         "/api/ordens-servico",
-        json={"veiculo_id": veiculo_id, "itens": []},
+        json={"cliente_id": c1_id, "veiculo_id": veiculo_id, "itens": []},
     )
     assert res_os_2027.status_code == 201
     assert res_os_2027.json()["numero"] == "001-2027-OS"
@@ -146,6 +157,7 @@ def test_cliente_da_os_preservado_quando_veiculo_muda_de_dono(
     res_os = auth_client.post(
         "/api/ordens-servico",
         json={
+            "cliente_id": c1_id,
             "veiculo_id": v1_id,
             "km_entrada": 40000,
             "itens": [
@@ -179,10 +191,11 @@ def test_cliente_da_os_preservado_quando_veiculo_muda_de_dono(
     assert res_obter.json()["cliente_id"] == c1_id
     assert res_obter.json()["cliente"]["pessoa"]["nome"] == "Cliente OS Um"
 
-    # Editar mantendo o mesmo veiculo_id preserva o cliente_id original
+    # Editar mantendo o mesmo veiculo_id e cliente_id preserva o cliente_id original
     res_editar_mesmo = auth_client.put(
         f"/api/ordens-servico/{os_id}",
         json={
+            "cliente_id": c1_id,
             "veiculo_id": v1_id,
             "km_entrada": 40100,
             "status_id": int(SituacaoAvaliacao.EM_ANDAMENTO),
@@ -202,7 +215,7 @@ def test_cliente_da_os_preservado_quando_veiculo_muda_de_dono(
     assert res_editar_mesmo.json()["km_entrada"] == 40100
     assert res_editar_mesmo.json()["total"] == 80000
 
-    # Se trocar o veiculo_id da OS para um veículo do Cliente OS Dois, atualiza o cliente_id
+    # Se trocar o veiculo_id e cliente_id da OS para o Cliente OS Dois, atualiza o cliente_id
     res_v2 = auth_client.post(
         "/api/veiculos",
         json={
@@ -217,6 +230,7 @@ def test_cliente_da_os_preservado_quando_veiculo_muda_de_dono(
     res_trocar_veiculo = auth_client.put(
         f"/api/ordens-servico/{os_id}",
         json={
+            "cliente_id": c2_id,
             "veiculo_id": v2_id,
             "status_id": int(SituacaoAvaliacao.CONCLUIDO),
             "itens": [],
@@ -227,29 +241,38 @@ def test_cliente_da_os_preservado_quando_veiculo_muda_de_dono(
     assert res_trocar_veiculo.json()["cliente"]["pessoa"]["nome"] == "Cliente OS Dois"
 
 
-def test_rejeita_cliente_id_ou_numero_no_envio_e_valida_campos(
+def test_rejeita_numero_no_envio_e_valida_campos(
     auth_client: TestClient,
 ) -> None:
-    c1_id, _, _, v1_id, item_id = _criar_base(auth_client)
+    c1_id, c2_id, _, v1_id, item_id = _criar_base(auth_client)
 
+    # Sem veiculo_id e sem motor_peca -> 422
     assert (
         auth_client.post(
             "/api/ordens-servico",
-            json={"veiculo_id": v1_id, "cliente_id": c1_id, "itens": []},
+            json={"cliente_id": c1_id, "itens": []},
+        ).status_code
+        == 422
+    )
+    # Veículo de outro cliente -> 400
+    assert (
+        auth_client.post(
+            "/api/ordens-servico",
+            json={"cliente_id": c2_id, "veiculo_id": v1_id, "itens": []},
+        ).status_code
+        == 400
+    )
+    assert (
+        auth_client.post(
+            "/api/ordens-servico",
+            json={"cliente_id": c1_id, "veiculo_id": v1_id, "numero": "999-2026-OS", "itens": []},
         ).status_code
         == 422
     )
     assert (
         auth_client.post(
             "/api/ordens-servico",
-            json={"veiculo_id": v1_id, "numero": "999-2026-OS", "itens": []},
-        ).status_code
-        == 422
-    )
-    assert (
-        auth_client.post(
-            "/api/ordens-servico",
-            json={"veiculo_id": v1_id, "km_entrada": -10, "itens": []},
+            json={"cliente_id": c1_id, "veiculo_id": v1_id, "km_entrada": -10, "itens": []},
         ).status_code
         == 422
     )
@@ -257,6 +280,7 @@ def test_rejeita_cliente_id_ou_numero_no_envio_e_valida_campos(
         auth_client.post(
             "/api/ordens-servico",
             json={
+                "cliente_id": c1_id,
                 "veiculo_id": v1_id,
                 "itens": [
                     {
@@ -272,10 +296,113 @@ def test_rejeita_cliente_id_ou_numero_no_envio_e_valida_campos(
     )
 
 
+def test_conversao_orcamento_em_os_trava_orcamento_e_retifica_sem_veiculo(
+    auth_client: TestClient,
+) -> None:
+    c1_id, _, _, _, item_id = _criar_base(auth_client)
+
+    # Cria orçamento de retífica sem veículo (apenas motor_peca)
+    res_orc = auth_client.post(
+        "/api/orcamentos",
+        json={
+            "cliente_id": c1_id,
+            "veiculo_id": None,
+            "motor_peca": "Bloco Motor AP 2.0",
+            "status_id": int(SituacaoAvaliacao.PENDENTE),
+            "data_emissao": "2026-07-10",
+            "descricao": "Mandrilhamento e brunimento",
+            "itens": [
+                {
+                    "item_id": item_id,
+                    "tipo_id": int(TipoItem.MAO_DE_OBRA),
+                    "quantidade": "1.00",
+                    "valor_unitario": 60000,
+                }
+            ],
+        },
+    )
+    assert res_orc.status_code == 201
+    orc_id = res_orc.json()["id"]
+    orc_numero = res_orc.json()["numero"]
+
+    # Gera OS a partir do orçamento
+    res_os = auth_client.post(
+        "/api/ordens-servico",
+        json={
+            "orcamento_id": orc_id,
+            "cliente_id": c1_id,
+            "veiculo_id": None,
+            "motor_peca": "Bloco Motor AP 2.0",
+            "status_id": int(SituacaoAvaliacao.EM_ANDAMENTO),
+            "descricao": "Mandrilhamento e brunimento",
+            "itens": [
+                {
+                    "item_id": item_id,
+                    "tipo_id": int(TipoItem.MAO_DE_OBRA),
+                    "quantidade": "1.00",
+                    "valor_unitario": 60000,
+                }
+            ],
+        },
+    )
+    assert res_os.status_code == 201
+    os_dados = res_os.json()
+    os_id = os_dados["id"]
+    assert os_dados["orcamento_id"] == orc_id
+    assert os_dados["orcamento_numero"] == orc_numero
+    assert os_dados["veiculo_id"] is None
+    assert os_dados["motor_peca"] == "Bloco Motor AP 2.0"
+
+    # Tentar gerar segunda OS para o mesmo orçamento -> 409 Conflict
+    assert (
+        auth_client.post(
+            "/api/ordens-servico",
+            json={
+                "orcamento_id": orc_id,
+                "cliente_id": c1_id,
+                "motor_peca": "Bloco Motor AP 2.0",
+                "itens": [],
+            },
+        ).status_code
+        == 409
+    )
+
+    # O orçamento passou automaticamente para ACEITO, expõe a OS vinculada e está travado (409)
+    res_orc_atualizado = auth_client.get(f"/api/orcamentos/{orc_id}")
+    assert res_orc_atualizado.status_code == 200
+    orc_atual = res_orc_atualizado.json()
+    assert orc_atual["status_id"] == int(SituacaoAvaliacao.ACEITO)
+    assert orc_atual["ordem_servico_id"] == os_id
+    assert orc_atual["ordem_servico_numero"] == os_dados["numero"]
+
+    assert (
+        auth_client.put(
+            f"/api/orcamentos/{orc_id}",
+            json={
+                "cliente_id": c1_id,
+                "motor_peca": "Adulteração",
+                "data_emissao": "2026-07-10",
+                "itens": [],
+            },
+        ).status_code
+        == 409
+    )
+    assert auth_client.delete(f"/api/orcamentos/{orc_id}").status_code == 409
+
+    # PDF da OS sem veículo e com orçamento vinculado funciona
+    res_pdf = auth_client.get(f"/api/ordens-servico/{os_id}/pdf")
+    assert res_pdf.status_code == 200
+    assert res_pdf.content.startswith(b"%PDF-")
+
+    # Se a OS vinculada for excluída, o orçamento continua travado (ACEITO) contra edição e exclusão
+    assert auth_client.delete(f"/api/ordens-servico/{os_id}").status_code == 204
+    assert auth_client.delete(f"/api/orcamentos/{orc_id}").status_code == 409
+
+
 def test_listar_buscar_filtrar_status_e_paginar_ordens_servico(
     auth_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, _, _, v1_id, _ = _criar_base(auth_client)
+    c1_id, _, _, v1_id, _ = _criar_base(auth_client)
 
     monkeypatch.setattr(
         os_service,
@@ -286,6 +413,7 @@ def test_listar_buscar_filtrar_status_e_paginar_ordens_servico(
     auth_client.post(
         "/api/ordens-servico",
         json={
+            "cliente_id": c1_id,
             "veiculo_id": v1_id,
             "status_id": int(SituacaoAvaliacao.PENDENTE),
             "itens": [],
@@ -294,6 +422,7 @@ def test_listar_buscar_filtrar_status_e_paginar_ordens_servico(
     auth_client.post(
         "/api/ordens-servico",
         json={
+            "cliente_id": c1_id,
             "veiculo_id": v1_id,
             "status_id": int(SituacaoAvaliacao.CONCLUIDO),
             "itens": [],
@@ -324,10 +453,11 @@ def test_listar_buscar_filtrar_status_e_paginar_ordens_servico(
 
 
 def test_gerar_pdf_ordem_servico(auth_client: TestClient) -> None:
-    _c1, _c2, _marca, v1_id, item_id = _criar_base(auth_client)
+    c1_id, _c2, _marca, v1_id, item_id = _criar_base(auth_client)
     res_criar = auth_client.post(
         "/api/ordens-servico",
         json={
+            "cliente_id": c1_id,
             "veiculo_id": v1_id,
             "status_id": int(SituacaoAvaliacao.EM_ANDAMENTO),
             "km_entrada": 45000,

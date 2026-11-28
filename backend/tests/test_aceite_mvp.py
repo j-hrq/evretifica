@@ -215,6 +215,7 @@ def test_criterios_de_aceite_mvp_ponta_a_ponta(
     res_orc = auth_client.post(
         "/api/orcamentos",
         json={
+            "cliente_id": cliente_1_id,
             "veiculo_id": veiculo_1_id,
             "status_id": int(SituacaoAvaliacao.PENDENTE),
             "data_emissao": "2026-08-10",
@@ -246,6 +247,8 @@ def test_criterios_de_aceite_mvp_ponta_a_ponta(
     res_os = auth_client.post(
         "/api/ordens-servico",
         json={
+            "orcamento_id": orc["id"],
+            "cliente_id": cliente_1_id,
             "veiculo_id": veiculo_1_id,
             "km_entrada": 92150,
             "status_id": int(SituacaoAvaliacao.EM_ANDAMENTO),
@@ -269,6 +272,7 @@ def test_criterios_de_aceite_mvp_ponta_a_ponta(
     assert res_os.status_code == 201
     os_criada = res_os.json()
     assert os_criada["numero"] == "001-2026-OS"
+    assert os_criada["orcamento_id"] == orc["id"]
     assert os_criada["cliente_id"] == cliente_1_id
     assert os_criada["total"] == 85000
 

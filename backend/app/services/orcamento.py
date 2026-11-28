@@ -166,10 +166,7 @@ def criar_orcamento(db: Session, dados: OrcamentoInput) -> Orcamento:
 
 def atualizar_orcamento(db: Session, orcamento_id: int, dados: OrcamentoInput) -> Orcamento:
     orcamento = obter_orcamento(db, orcamento_id)
-    if (
-        orcamento.status_id == int(SituacaoAvaliacao.ACEITO)
-        or orcamento.ordem_servico is not None
-    ):
+    if orcamento.status_id == int(SituacaoAvaliacao.ACEITO) or orcamento.ordem_servico is not None:
         raise ConflitoError(
             "Não é possível editar um orçamento aceito ou que já possui ordem de serviço vinculada."
         )
@@ -218,12 +215,10 @@ def atualizar_orcamento(db: Session, orcamento_id: int, dados: OrcamentoInput) -
 
 def excluir_orcamento(db: Session, orcamento_id: int) -> None:
     orcamento = obter_orcamento(db, orcamento_id)
-    if (
-        orcamento.status_id == int(SituacaoAvaliacao.ACEITO)
-        or orcamento.ordem_servico is not None
-    ):
+    if orcamento.status_id == int(SituacaoAvaliacao.ACEITO) or orcamento.ordem_servico is not None:
         raise ConflitoError(
-            "Não é possível excluir um orçamento aceito ou que já possui ordem de serviço vinculada."
+            "Não é possível excluir um orçamento aceito "
+            "ou que já possui ordem de serviço vinculada."
         )
     try:
         db.delete(orcamento)

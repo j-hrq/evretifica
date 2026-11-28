@@ -304,6 +304,7 @@ def test_excluir_cliente_com_orcamento_retorna_409_mesmo_apos_transferir_veiculo
     res_orc = auth_client.post(
         "/api/orcamentos",
         json={
+            "cliente_id": cliente_1_id,
             "veiculo_id": veiculo_id,
             "itens": [],
         },
@@ -377,6 +378,7 @@ def test_excluir_cliente_com_ordem_servico_retorna_409_mesmo_apos_transferir_vei
     res_os = auth_client.post(
         "/api/ordens-servico",
         json={
+            "cliente_id": cliente_1_id,
             "veiculo_id": veiculo_id,
             "itens": [],
         },

@@ -113,6 +113,7 @@ def test_excluir_item_com_vinculos_retorna_409(
     res_orc = auth_client.post(
         "/api/orcamentos",
         json={
+            "cliente_id": cliente_id,
             "veiculo_id": veiculo_id,
             "itens": [
                 {
@@ -173,6 +174,7 @@ def test_excluir_item_usado_em_ordem_servico_retorna_409(
     res_os = auth_client.post(
         "/api/ordens-servico",
         json={
+            "cliente_id": cliente_id,
             "veiculo_id": veiculo_id,
             "itens": [
                 {
