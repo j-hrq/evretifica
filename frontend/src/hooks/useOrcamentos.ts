@@ -21,15 +21,18 @@ export interface Orcamento {
   id: number
   numero: string
   cliente_id: number
-  veiculo_id: number
+  veiculo_id: number | null
+  motor_peca: string | null
   status_id: number
   data_emissao: string
   validade_dias: number | null
   data_vencimento: string | null
   descricao: string | null
+  ordem_servico_id: number | null
+  ordem_servico_numero: string | null
   total: number
   cliente: Cliente
-  veiculo: Veiculo
+  veiculo: Veiculo | null
   itens: ItemOrcamento[]
   data_criacao: string
   data_alteracao: string
@@ -43,7 +46,9 @@ export interface ItemOrcamentoPayload {
 }
 
 export interface OrcamentoPayload {
-  veiculo_id: number
+  cliente_id: number
+  veiculo_id: number | null
+  motor_peca: string | null
   status_id: number
   data_emissao: string
   validade_dias: number | null

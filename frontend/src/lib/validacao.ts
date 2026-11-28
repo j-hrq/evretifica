@@ -356,40 +356,69 @@ export const itemOrcamentoFormSchema = z.object({
     ),
 })
 
-export const orcamentoFormSchema = z.object({
-  veiculo_id: z
-    .number({ message: "Veículo é obrigatório." })
-    .int()
-    .min(1, "Veículo é obrigatório."),
-  status_id: z.number().int().min(1).max(6),
-  data_emissao: z
-    .string()
-    .trim()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data de emissão é obrigatória."),
-  validade_dias: z
-    .string()
-    .refine(
-      validarValidadeDiasOpcional,
-      "Validade em dias deve ser um inteiro positivo.",
-    ),
-  descricao: z.string(),
-  itens: z.array(itemOrcamentoFormSchema),
-})
+export const orcamentoFormSchema = z
+  .object({
+    cliente_id: z
+      .number({ message: "Cliente é obrigatório." })
+      .int()
+      .min(1, "Cliente é obrigatório."),
+    veiculo_id: z.number().int().min(0),
+    motor_peca: z
+      .string()
+      .max(150, "Motor / peça não pode exceder 150 caracteres."),
+    status_id: z.number().int().min(1).max(6),
+    data_emissao: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Data de emissão é obrigatória."),
+    validade_dias: z
+      .string()
+      .refine(
+        validarValidadeDiasOpcional,
+        "Validade em dias deve ser um inteiro positivo.",
+      ),
+    descricao: z.string(),
+    itens: z.array(itemOrcamentoFormSchema),
+  })
+  .superRefine((dados, ctx) => {
+    if (dados.veiculo_id < 1 && !dados.motor_peca.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["motor_peca"],
+        message: "Informe o veículo ou a identificação do motor/peça.",
+      })
+    }
+  })
 
 export type OrcamentoFormValues = z.infer<typeof orcamentoFormSchema>
 
-export const ordemServicoFormSchema = z.object({
-  veiculo_id: z
-    .number({ message: "Veículo é obrigatório." })
-    .int()
-    .min(1, "Veículo é obrigatório."),
-  km_entrada: z
-    .string()
-    .refine(validarKmOpcional, "Quilometragem deve ser um inteiro positivo."),
-  status_id: z.number().int().min(1).max(6),
-  descricao: z.string(),
-  itens: z.array(itemOrcamentoFormSchema),
-})
+export const ordemServicoFormSchema = z
+  .object({
+    orcamento_id: z.number().int().nullable().optional(),
+    cliente_id: z
+      .number({ message: "Cliente é obrigatório." })
+      .int()
+      .min(1, "Cliente é obrigatório."),
+    veiculo_id: z.number().int().min(0),
+    motor_peca: z
+      .string()
+      .max(150, "Motor / peça não pode exceder 150 caracteres."),
+    km_entrada: z
+      .string()
+      .refine(validarKmOpcional, "Quilometragem deve ser um inteiro positivo."),
+    status_id: z.number().int().min(1).max(6),
+    descricao: z.string(),
+    itens: z.array(itemOrcamentoFormSchema),
+  })
+  .superRefine((dados, ctx) => {
+    if (dados.veiculo_id < 1 && !dados.motor_peca.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["motor_peca"],
+        message: "Informe o veículo ou a identificação do motor/peça.",
+      })
+    }
+  })
 
 export type OrdemServicoFormValues = z.infer<typeof ordemServicoFormSchema>
 

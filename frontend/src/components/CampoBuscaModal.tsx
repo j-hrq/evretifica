@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Check, Search } from "lucide-react"
+import { Check, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -23,6 +23,7 @@ interface CampoBuscaModalProps {
   textoSelecionado: string
   placeholder: string
   rotuloBotaoLupa: string
+  rotuloBotaoLimpar?: string
   tituloModal: string
   descricaoModal: string
   placeholderBusca: string
@@ -30,8 +31,10 @@ interface CampoBuscaModalProps {
   onBuscaChange: (valor: string) => void
   opcoes: OpcaoBuscaModal[]
   carregando?: boolean
+  disabled?: boolean
   mensagemVazio?: string
   onSelecionar: (id: number) => void
+  onLimpar?: () => void
 }
 
 export function CampoBuscaModal({
@@ -40,6 +43,7 @@ export function CampoBuscaModal({
   textoSelecionado,
   placeholder,
   rotuloBotaoLupa,
+  rotuloBotaoLimpar = "Limpar seleção",
   tituloModal,
   descricaoModal,
   placeholderBusca,
@@ -47,8 +51,10 @@ export function CampoBuscaModal({
   onBuscaChange,
   opcoes,
   carregando = false,
+  disabled = false,
   mensagemVazio = "Nenhum registro encontrado.",
   onSelecionar,
+  onLimpar,
 }: CampoBuscaModalProps) {
   const [aberto, setAberto] = useState(false)
 
@@ -63,16 +69,33 @@ export function CampoBuscaModal({
         <Input
           id={id}
           readOnly
+          disabled={disabled}
           value={textoSelecionado}
           title={textoSelecionado || placeholder}
           placeholder={placeholder}
-          onClick={() => setAberto(true)}
-          className="cursor-pointer truncate bg-background"
+          onClick={() => {
+            if (!disabled) setAberto(true)
+          }}
+          className="cursor-pointer truncate bg-background disabled:cursor-not-allowed"
         />
+        {onLimpar && valorId > 0 && !disabled && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={rotuloBotaoLimpar}
+            title={rotuloBotaoLimpar}
+            onClick={onLimpar}
+            className="shrink-0"
+          >
+            <X className="size-4" />
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"
           size="icon"
+          disabled={disabled}
           aria-label={rotuloBotaoLupa}
           title={rotuloBotaoLupa}
           onClick={() => setAberto(true)}

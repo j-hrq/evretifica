@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { FileDown } from "lucide-react"
 import { useFieldArray, useForm } from "react-hook-form"
+import { useLocation, useNavigate } from "react-router-dom"
 import { CampoBuscaModal } from "@/components/CampoBuscaModal"
-// import { Badge } from "@/components/ui/badge"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -23,7 +24,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { useClientes, type Cliente } from "@/hooks/useClientes"
 import { useItens, type Item } from "@/hooks/useItens"
+import type { Orcamento } from "@/hooks/useOrcamentos"
 import {
   useAtualizarOrdemServico,
   useCriarOrdemServico,
@@ -47,10 +50,49 @@ import {
   type OrdemServicoFormValues,
 } from "@/lib/validacao"
 
-function valoresIniciais(osObj: OrdemServico | null): OrdemServicoFormValues {
+function formatarVeiculoOuPeca(
+  veiculo: Veiculo | null,
+  motorPeca: string | null,
+): string {
+  if (veiculo && motorPeca) {
+    return `${veiculo.placa} - ${veiculo.modelo} (${motorPeca})`
+  }
+  if (veiculo) {
+    return `${veiculo.placa} - ${veiculo.modelo}`
+  }
+  if (motorPeca) {
+    return motorPeca
+  }
+  return "-"
+}
+
+function valoresIniciais(
+  osObj: OrdemServico | null,
+  orcOrigem: Orcamento | null = null,
+): OrdemServicoFormValues {
+  if (orcOrigem) {
+    return {
+      orcamento_id: orcOrigem.id,
+      cliente_id: orcOrigem.cliente_id,
+      veiculo_id: orcOrigem.veiculo_id ?? 0,
+      motor_peca: orcOrigem.motor_peca ?? "",
+      km_entrada: "",
+      status_id: SituacaoAvaliacao.PENDENTE,
+      descricao: orcOrigem.descricao ?? "",
+      itens: orcOrigem.itens.map((linha) => ({
+        item_id: linha.item_id,
+        tipo_id: linha.tipo_id,
+        quantidade: String(linha.quantidade),
+        valor_unitario: formatarCentavosParaInput(linha.valor_unitario),
+      })),
+    }
+  }
   if (!osObj) {
     return {
+      orcamento_id: null,
+      cliente_id: 0,
       veiculo_id: 0,
+      motor_peca: "",
       km_entrada: "",
       status_id: SituacaoAvaliacao.PENDENTE,
       descricao: "",
@@ -58,7 +100,10 @@ function valoresIniciais(osObj: OrdemServico | null): OrdemServicoFormValues {
     }
   }
   return {
-    veiculo_id: osObj.veiculo_id,
+    orcamento_id: osObj.orcamento_id,
+    cliente_id: osObj.cliente_id,
+    veiculo_id: osObj.veiculo_id ?? 0,
+    motor_peca: osObj.motor_peca ?? "",
     km_entrada: osObj.km_entrada !== null ? String(osObj.km_entrada) : "",
     status_id: osObj.status_id,
     descricao: osObj.descricao ?? "",
@@ -72,14 +117,21 @@ function valoresIniciais(osObj: OrdemServico | null): OrdemServicoFormValues {
 }
 
 export function OrdensServico() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [busca, setBusca] = useState<string>("")
   const [filtroStatus, setFiltroStatus] = useState<string>("")
   const [page, setPage] = useState<number>(1)
   const [modalAberto, setModalAberto] = useState<boolean>(false)
   const [osEmEdicao, setOsEmEdicao] = useState<OrdemServico | null>(null)
+  const [orcamentoOrigemConversao, setOrcamentoOrigemConversao] =
+    useState<Orcamento | null>(null)
   const [osParaExcluir, setOsParaExcluir] = useState<OrdemServico | null>(null)
+  const [buscaClienteModal, setBuscaClienteModal] = useState<string>("")
   const [buscaVeiculoModal, setBuscaVeiculoModal] = useState<string>("")
   const [buscaItemModal, setBuscaItemModal] = useState<string>("")
+  const [clienteSelecionadoCache, setClienteSelecionadoCache] =
+    useState<Cliente | null>(null)
   const [veiculoSelecionadoCache, setVeiculoSelecionadoCache] =
     useState<Veiculo | null>(null)
   const [itensSelecionadosCache, setItensSelecionadosCache] = useState<
@@ -89,51 +141,6 @@ export function OrdensServico() {
   const [erroExclusao, setErroExclusao] = useState<string | null>(null)
 
   const statusIdParam = filtroStatus ? Number(filtroStatus) : undefined
-
-  const { data, isLoading, isError, error, refetch } = useOrdensServico({
-    q: busca,
-    status_id: statusIdParam,
-    page,
-    per_page: 10,
-  })
-  const { data: veiculosData, isLoading: carregandoVeiculos } = useVeiculos({
-    q: buscaVeiculoModal,
-    page: 1,
-    per_page: 50,
-  })
-  const { data: itensAtivosData, isLoading: carregandoItens } = useItens({
-    q: buscaItemModal,
-    ativo: true,
-    page: 1,
-    per_page: 100,
-  })
-
-  const criarMutation = useCriarOrdemServico()
-  const atualizarMutation = useAtualizarOrdemServico()
-  const excluirMutation = useExcluirOrdemServico()
-
-  const opcoesVeiculos = useMemo<Veiculo[]>(() => {
-    const lista = veiculosData?.items ?? []
-    if (osEmEdicao && !lista.some((v) => v.id === osEmEdicao.veiculo.id)) {
-      return [osEmEdicao.veiculo, ...lista]
-    }
-    return lista
-  }, [veiculosData, osEmEdicao])
-
-  const opcoesItens = useMemo<Item[]>(() => {
-    const mapa = new Map<number, Item>()
-    for (const item of itensAtivosData?.items ?? []) {
-      mapa.set(item.id, item)
-    }
-    if (osEmEdicao) {
-      for (const linha of osEmEdicao.itens) {
-        if (!mapa.has(linha.item.id)) {
-          mapa.set(linha.item.id, linha.item)
-        }
-      }
-    }
-    return Array.from(mapa.values())
-  }, [itensAtivosData, osEmEdicao])
 
   const {
     register,
@@ -153,8 +160,117 @@ export function OrdensServico() {
     name: "itens",
   })
 
+  const clienteIdSelecionado = Number(watch("cliente_id") || 0)
   const veiculoIdSelecionado = Number(watch("veiculo_id") || 0)
   const itensWatch = watch("itens")
+
+  const { data, isLoading, isError, error, refetch } = useOrdensServico({
+    q: busca,
+    status_id: statusIdParam,
+    page,
+    per_page: 10,
+  })
+  const { data: clientesData, isLoading: carregandoClientes } = useClientes({
+    q: buscaClienteModal,
+    ativo: true,
+    page: 1,
+    per_page: 50,
+  })
+  const { data: veiculosData, isLoading: carregandoVeiculos } = useVeiculos({
+    q: buscaVeiculoModal,
+    cliente_id: clienteIdSelecionado > 0 ? clienteIdSelecionado : undefined,
+    page: 1,
+    per_page: 50,
+  })
+  const { data: itensAtivosData, isLoading: carregandoItens } = useItens({
+    q: buscaItemModal,
+    ativo: true,
+    page: 1,
+    per_page: 100,
+  })
+
+  const criarMutation = useCriarOrdemServico()
+  const atualizarMutation = useAtualizarOrdemServico()
+  const excluirMutation = useExcluirOrdemServico()
+
+  useEffect(() => {
+    const estado = location.state as { orcamentoOrigem?: Orcamento } | null
+    if (estado?.orcamentoOrigem) {
+      const orc = estado.orcamentoOrigem
+      setOsEmEdicao(null)
+      setOrcamentoOrigemConversao(orc)
+      setModalAberto(true)
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location.state, location.pathname, navigate])
+
+  const opcoesClientes = useMemo<Cliente[]>(() => {
+    const lista = clientesData?.items ?? []
+    const clienteBase =
+      osEmEdicao?.cliente ?? orcamentoOrigemConversao?.cliente ?? null
+    if (clienteBase && !lista.some((c) => c.id === clienteBase.id)) {
+      return [clienteBase, ...lista]
+    }
+    return lista
+  }, [clientesData, osEmEdicao, orcamentoOrigemConversao])
+
+  const opcoesVeiculos = useMemo<Veiculo[]>(() => {
+    const lista = veiculosData?.items ?? []
+    const veiculoBase =
+      osEmEdicao?.veiculo ?? orcamentoOrigemConversao?.veiculo ?? null
+    const clienteIdBase =
+      osEmEdicao?.cliente_id ?? orcamentoOrigemConversao?.cliente_id ?? 0
+    if (
+      veiculoBase &&
+      (!clienteIdSelecionado || clienteIdBase === clienteIdSelecionado) &&
+      !lista.some((v) => v.id === veiculoBase.id)
+    ) {
+      return [veiculoBase, ...lista]
+    }
+    return lista
+  }, [
+    veiculosData,
+    osEmEdicao,
+    orcamentoOrigemConversao,
+    clienteIdSelecionado,
+  ])
+
+  const opcoesItens = useMemo<Item[]>(() => {
+    const mapa = new Map<number, Item>()
+    for (const item of itensAtivosData?.items ?? []) {
+      mapa.set(item.id, item)
+    }
+    const linhasBase =
+      osEmEdicao?.itens ?? orcamentoOrigemConversao?.itens ?? []
+    for (const linha of linhasBase) {
+      if (!mapa.has(linha.item.id)) {
+        mapa.set(linha.item.id, linha.item)
+      }
+    }
+    return Array.from(mapa.values())
+  }, [itensAtivosData, osEmEdicao, orcamentoOrigemConversao])
+
+  const clienteSelecionado = useMemo<Cliente | null>(() => {
+    if (!clienteIdSelecionado) return null
+    return (
+      opcoesClientes.find((c) => c.id === clienteIdSelecionado) ??
+      (clienteSelecionadoCache?.id === clienteIdSelecionado
+        ? clienteSelecionadoCache
+        : null) ??
+      (osEmEdicao?.cliente.id === clienteIdSelecionado
+        ? osEmEdicao.cliente
+        : null) ??
+      (orcamentoOrigemConversao?.cliente.id === clienteIdSelecionado
+        ? orcamentoOrigemConversao.cliente
+        : null)
+    )
+  }, [
+    clienteIdSelecionado,
+    opcoesClientes,
+    clienteSelecionadoCache,
+    osEmEdicao,
+    orcamentoOrigemConversao,
+  ])
 
   const veiculoSelecionado = useMemo<Veiculo | null>(() => {
     if (!veiculoIdSelecionado) return null
@@ -163,8 +279,11 @@ export function OrdensServico() {
       (veiculoSelecionadoCache?.id === veiculoIdSelecionado
         ? veiculoSelecionadoCache
         : null) ??
-      (osEmEdicao?.veiculo.id === veiculoIdSelecionado
+      (osEmEdicao?.veiculo?.id === veiculoIdSelecionado
         ? osEmEdicao.veiculo
+        : null) ??
+      (orcamentoOrigemConversao?.veiculo?.id === veiculoIdSelecionado
+        ? orcamentoOrigemConversao.veiculo
         : null)
     )
   }, [
@@ -172,6 +291,7 @@ export function OrdensServico() {
     opcoesVeiculos,
     veiculoSelecionadoCache,
     osEmEdicao,
+    orcamentoOrigemConversao,
   ])
 
   const totalCalculadoCentavos = (itensWatch ?? []).reduce(
@@ -184,30 +304,28 @@ export function OrdensServico() {
     0,
   )
 
-  const nomeClienteExibido = useMemo<string>(() => {
-    if (!veiculoIdSelecionado) return "-"
-    if (osEmEdicao && veiculoIdSelecionado === osEmEdicao.veiculo_id) {
-      return osEmEdicao.cliente.pessoa.nome
-    }
-    return veiculoSelecionado?.cliente.pessoa.nome ?? "-"
-  }, [veiculoIdSelecionado, osEmEdicao, veiculoSelecionado])
-
   useEffect(() => {
     if (modalAberto) {
-      reset(valoresIniciais(osEmEdicao))
+      reset(valoresIniciais(osEmEdicao, orcamentoOrigemConversao))
+      setBuscaClienteModal("")
       setBuscaVeiculoModal("")
       setBuscaItemModal("")
-      setVeiculoSelecionadoCache(osEmEdicao?.veiculo ?? null)
+      setClienteSelecionadoCache(
+        osEmEdicao?.cliente ?? orcamentoOrigemConversao?.cliente ?? null,
+      )
+      setVeiculoSelecionadoCache(
+        osEmEdicao?.veiculo ?? orcamentoOrigemConversao?.veiculo ?? null,
+      )
       const cacheInicialItens: Record<number, Item> = {}
-      if (osEmEdicao) {
-        for (const linha of osEmEdicao.itens) {
-          cacheInicialItens[linha.item.id] = linha.item
-        }
+      const linhasBase =
+        osEmEdicao?.itens ?? orcamentoOrigemConversao?.itens ?? []
+      for (const linha of linhasBase) {
+        cacheInicialItens[linha.item.id] = linha.item
       }
       setItensSelecionadosCache(cacheInicialItens)
       setErroFormulario(null)
     }
-  }, [modalAberto, osEmEdicao, reset])
+  }, [modalAberto, osEmEdicao, orcamentoOrigemConversao, reset])
 
   function obterNomeItem(itemId: number): string {
     if (!itemId) return ""
@@ -218,11 +336,13 @@ export function OrdensServico() {
 
   function abrirNova() {
     setOsEmEdicao(null)
+    setOrcamentoOrigemConversao(null)
     setModalAberto(true)
   }
 
   function abrirEdicao(osObj: OrdemServico) {
     setOsEmEdicao(osObj)
+    setOrcamentoOrigemConversao(null)
     setModalAberto(true)
   }
 
@@ -230,9 +350,13 @@ export function OrdensServico() {
     setErroFormulario(null)
     const kmLimpo = valores.km_entrada.trim()
     const descLimpa = valores.descricao.trim()
+    const motorPecaLimpo = valores.motor_peca.trim()
 
     const payload: OrdemServicoPayload = {
-      veiculo_id: valores.veiculo_id,
+      orcamento_id: valores.orcamento_id ?? null,
+      cliente_id: valores.cliente_id,
+      veiculo_id: valores.veiculo_id > 0 ? valores.veiculo_id : null,
+      motor_peca: motorPecaLimpo || null,
       km_entrada: kmLimpo ? Number(kmLimpo) : null,
       status_id: valores.status_id,
       descricao: descLimpa || null,
@@ -253,6 +377,7 @@ export function OrdensServico() {
       } else {
         await criarMutation.mutateAsync(payload)
       }
+      setOrcamentoOrigemConversao(null)
       setModalAberto(false)
     } catch (err) {
       setErroFormulario(
@@ -286,7 +411,7 @@ export function OrdensServico() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="sm:col-span-2">
           <Input
-            placeholder="Buscar por número, placa ou cliente..."
+            placeholder="Buscar por número, placa, motor/peça ou cliente..."
             aria-label="Buscar ordens de serviço"
             value={busca}
             onChange={(e) => {
@@ -344,10 +469,10 @@ export function OrdensServico() {
             <TableHeader>
               <TableRow>
                 <TableHead>Número</TableHead>
-                <TableHead>Veículo</TableHead>
+                <TableHead>Veículo / Peça</TableHead>
                 <TableHead>Cliente</TableHead>
                 <TableHead>KM entrada</TableHead>
-                {/* <TableHead>Status</TableHead> */}
+                <TableHead>Status</TableHead>
                 <TableHead>Total</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
@@ -356,10 +481,15 @@ export function OrdensServico() {
               {data.items.map((osObj) => (
                 <TableRow key={osObj.id}>
                   <TableCell className="font-mono font-medium">
-                    {osObj.numero}
+                    <div>{osObj.numero}</div>
+                    {osObj.orcamento_numero && (
+                      <div className="text-xs text-muted-foreground">
+                        Orc: {osObj.orcamento_numero}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="md:whitespace-normal">
-                    {osObj.veiculo.placa} - {osObj.veiculo.modelo}
+                    {formatarVeiculoOuPeca(osObj.veiculo, osObj.motor_peca)}
                   </TableCell>
                   <TableCell className="md:whitespace-normal">
                     {osObj.cliente.pessoa.nome}
@@ -369,12 +499,12 @@ export function OrdensServico() {
                       ? osObj.km_entrada.toLocaleString("pt-BR")
                       : "-"}
                   </TableCell>
-                  {/* <TableCell>
+                  <TableCell>
                     <Badge variant="outline">
                       {SITUACAO_AVALIACAO_LABELS[osObj.status_id] ??
                         osObj.status_id}
                     </Badge>
-                  </TableCell> */}
+                  </TableCell>
                   <TableCell className="font-medium">
                     {formatarMoedaCentavos(osObj.total)}
                   </TableCell>
@@ -453,12 +583,16 @@ export function OrdensServico() {
             <DialogTitle>
               {osEmEdicao
                 ? `Editar OS ${osEmEdicao.numero}`
-                : "Nova ordem de serviço"}
+                : orcamentoOrigemConversao
+                  ? `Gerar OS a partir do orçamento ${orcamentoOrigemConversao.numero}`
+                  : "Nova ordem de serviço"}
             </DialogTitle>
             <DialogDescription>
               {osEmEdicao
-                ? `Número da OS: ${osEmEdicao.numero}`
-                : "O número sequencial será gerado automaticamente ao salvar."}
+                ? `Número da OS: ${osEmEdicao.numero}${osEmEdicao.orcamento_numero ? ` — Orçamento de origem: ${osEmEdicao.orcamento_numero}` : ""}`
+                : orcamentoOrigemConversao
+                  ? `Os dados e itens foram copiados do orçamento ${orcamentoOrigemConversao.numero}. Ao salvar, o orçamento será marcado como Aceito e travado.`
+                  : "O número sequencial será gerado automaticamente ao salvar."}
             </DialogDescription>
           </DialogHeader>
 
@@ -469,7 +603,56 @@ export function OrdensServico() {
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="veiculo_id">Veículo</Label>
+                <Label htmlFor="cliente_id">Cliente</Label>
+                <CampoBuscaModal
+                  id="cliente_id"
+                  valorId={clienteIdSelecionado}
+                  textoSelecionado={
+                    clienteSelecionado ? clienteSelecionado.pessoa.nome : ""
+                  }
+                  placeholder="Clique na lupa para selecionar o cliente..."
+                  rotuloBotaoLupa="Pesquisar cliente"
+                  tituloModal="Selecionar cliente"
+                  descricaoModal="Busque por nome, CPF ou CNPJ e selecione o cliente da OS."
+                  placeholderBusca="Buscar cliente por nome, CPF ou CNPJ..."
+                  busca={buscaClienteModal}
+                  onBuscaChange={setBuscaClienteModal}
+                  carregando={carregandoClientes}
+                  mensagemVazio="Nenhum cliente encontrado."
+                  opcoes={opcoesClientes.map((cliente) => ({
+                    id: cliente.id,
+                    titulo: cliente.pessoa.nome,
+                    subtitulo: cliente.pessoa.cpf
+                      ? `CPF: ${cliente.pessoa.cpf}`
+                      : cliente.pessoa.cnpj
+                        ? `CNPJ: ${cliente.pessoa.cnpj}`
+                        : null,
+                  }))}
+                  onSelecionar={(idEscolhido) => {
+                    const achado =
+                      opcoesClientes.find((c) => c.id === idEscolhido) ?? null
+                    if (achado) setClienteSelecionadoCache(achado)
+                    setValue("cliente_id", idEscolhido, {
+                      shouldValidate: true,
+                    })
+                    if (
+                      veiculoSelecionado &&
+                      veiculoSelecionado.cliente_id !== idEscolhido
+                    ) {
+                      setVeiculoSelecionadoCache(null)
+                      setValue("veiculo_id", 0, { shouldValidate: true })
+                    }
+                  }}
+                />
+                {errors.cliente_id && (
+                  <p className="text-sm text-destructive">
+                    {errors.cliente_id.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="veiculo_id">Veículo (opcional)</Label>
                 <CampoBuscaModal
                   id="veiculo_id"
                   valorId={veiculoIdSelecionado}
@@ -478,8 +661,9 @@ export function OrdensServico() {
                       ? `${veiculoSelecionado.placa} - ${veiculoSelecionado.modelo} (${veiculoSelecionado.cliente.pessoa.nome})`
                       : ""
                   }
-                  placeholder="Clique na lupa para selecionar um veículo..."
+                  placeholder="Opcional: selecione um veículo..."
                   rotuloBotaoLupa="Pesquisar veículo"
+                  rotuloBotaoLimpar="Limpar veículo"
                   tituloModal="Selecionar veículo"
                   descricaoModal="Busque por placa, modelo ou cliente e selecione o veículo da OS."
                   placeholderBusca="Buscar veículo por placa, modelo ou cliente..."
@@ -495,10 +679,20 @@ export function OrdensServico() {
                   onSelecionar={(idEscolhido) => {
                     const achado =
                       opcoesVeiculos.find((v) => v.id === idEscolhido) ?? null
-                    if (achado) setVeiculoSelecionadoCache(achado)
+                    if (achado) {
+                      setVeiculoSelecionadoCache(achado)
+                      setClienteSelecionadoCache(achado.cliente)
+                      setValue("cliente_id", achado.cliente_id, {
+                        shouldValidate: true,
+                      })
+                    }
                     setValue("veiculo_id", idEscolhido, {
                       shouldValidate: true,
                     })
+                  }}
+                  onLimpar={() => {
+                    setVeiculoSelecionadoCache(null)
+                    setValue("veiculo_id", 0, { shouldValidate: true })
                   }}
                 />
                 {errors.veiculo_id && (
@@ -507,19 +701,22 @@ export function OrdensServico() {
                   </p>
                 )}
               </div>
+            </div>
 
-              <div className="flex flex-col gap-1.5">
-                <span id="rotulo_cliente_os" className="text-sm font-medium">
-                  Cliente da OS
-                </span>
-                <div
-                  aria-labelledby="rotulo_cliente_os"
-                  title={nomeClienteExibido}
-                  className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm"
-                >
-                  <span className="truncate">{nomeClienteExibido}</span>
-                </div>
-              </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="motor_peca">
+                Motor / Peça (obrigatório quando sem veículo)
+              </Label>
+              <Input
+                id="motor_peca"
+                placeholder="Ex.: Cabeçote Fire 1.0 8v, Bloco Motor AP 1.8..."
+                {...register("motor_peca")}
+              />
+              {errors.motor_peca && (
+                <p className="text-sm text-destructive">
+                  {errors.motor_peca.message}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

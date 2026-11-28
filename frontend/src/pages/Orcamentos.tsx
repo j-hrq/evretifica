@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { FileDown } from "lucide-react"
+import { FileDown, Wrench } from "lucide-react"
 import { useFieldArray, useForm } from "react-hook-form"
+import { useNavigate } from "react-router-dom"
 import { CampoBuscaModal } from "@/components/CampoBuscaModal"
-// import { Badge } from "@/components/ui/badge"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -23,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { useClientes, type Cliente } from "@/hooks/useClientes"
 import { useItens, type Item } from "@/hooks/useItens"
 import {
   useAtualizarOrcamento,
@@ -57,10 +59,44 @@ function hojeIso(): string {
   return `${ano}-${mes}-${dia}`
 }
 
+function formatarVeiculoOuPeca(
+  veiculo: Veiculo | null,
+  motorPeca: string | null,
+): string {
+  if (veiculo && motorPeca) {
+    return `${veiculo.placa} - ${veiculo.modelo} (${motorPeca})`
+  }
+  if (veiculo) {
+    return `${veiculo.placa} - ${veiculo.modelo}`
+  }
+  if (motorPeca) {
+    return motorPeca
+  }
+  return "-"
+}
+
+function isOrcamentoTravado(orcamento: Orcamento | null): boolean {
+  if (!orcamento) return false
+  return (
+    orcamento.status_id === SituacaoAvaliacao.ACEITO ||
+    orcamento.ordem_servico_id !== null
+  )
+}
+
+function podeGerarOs(orcamento: Orcamento): boolean {
+  return (
+    orcamento.ordem_servico_id === null &&
+    orcamento.status_id !== SituacaoAvaliacao.RECUSADO &&
+    orcamento.status_id !== SituacaoAvaliacao.CANCELADO
+  )
+}
+
 function valoresIniciais(orcamento: Orcamento | null): OrcamentoFormValues {
   if (!orcamento) {
     return {
+      cliente_id: 0,
       veiculo_id: 0,
+      motor_peca: "",
       status_id: SituacaoAvaliacao.PENDENTE,
       data_emissao: hojeIso(),
       validade_dias: "",
@@ -69,7 +105,9 @@ function valoresIniciais(orcamento: Orcamento | null): OrcamentoFormValues {
     }
   }
   return {
-    veiculo_id: orcamento.veiculo_id,
+    cliente_id: orcamento.cliente_id,
+    veiculo_id: orcamento.veiculo_id ?? 0,
+    motor_peca: orcamento.motor_peca ?? "",
     status_id: orcamento.status_id,
     data_emissao: orcamento.data_emissao,
     validade_dias:
@@ -85,6 +123,7 @@ function valoresIniciais(orcamento: Orcamento | null): OrcamentoFormValues {
 }
 
 export function Orcamentos() {
+  const navigate = useNavigate()
   const [busca, setBusca] = useState<string>("")
   const [filtroStatus, setFiltroStatus] = useState<string>("")
   const [page, setPage] = useState<number>(1)
@@ -94,8 +133,11 @@ export function Orcamentos() {
   )
   const [orcamentoParaExcluir, setOrcamentoParaExcluir] =
     useState<Orcamento | null>(null)
+  const [buscaClienteModal, setBuscaClienteModal] = useState<string>("")
   const [buscaVeiculoModal, setBuscaVeiculoModal] = useState<string>("")
   const [buscaItemModal, setBuscaItemModal] = useState<string>("")
+  const [clienteSelecionadoCache, setClienteSelecionadoCache] =
+    useState<Cliente | null>(null)
   const [veiculoSelecionadoCache, setVeiculoSelecionadoCache] =
     useState<Veiculo | null>(null)
   const [itensSelecionadosCache, setItensSelecionadosCache] = useState<
@@ -105,54 +147,7 @@ export function Orcamentos() {
   const [erroExclusao, setErroExclusao] = useState<string | null>(null)
 
   const statusIdParam = filtroStatus ? Number(filtroStatus) : undefined
-
-  const { data, isLoading, isError, error, refetch } = useOrcamentos({
-    q: busca,
-    status_id: statusIdParam,
-    page,
-    per_page: 10,
-  })
-  const { data: veiculosData, isLoading: carregandoVeiculos } = useVeiculos({
-    q: buscaVeiculoModal,
-    page: 1,
-    per_page: 50,
-  })
-  const { data: itensAtivosData, isLoading: carregandoItens } = useItens({
-    q: buscaItemModal,
-    ativo: true,
-    page: 1,
-    per_page: 100,
-  })
-
-  const criarMutation = useCriarOrcamento()
-  const atualizarMutation = useAtualizarOrcamento()
-  const excluirMutation = useExcluirOrcamento()
-
-  const opcoesVeiculos = useMemo<Veiculo[]>(() => {
-    const lista = veiculosData?.items ?? []
-    if (
-      orcamentoEmEdicao &&
-      !lista.some((v) => v.id === orcamentoEmEdicao.veiculo.id)
-    ) {
-      return [orcamentoEmEdicao.veiculo, ...lista]
-    }
-    return lista
-  }, [veiculosData, orcamentoEmEdicao])
-
-  const opcoesItens = useMemo<Item[]>(() => {
-    const mapa = new Map<number, Item>()
-    for (const item of itensAtivosData?.items ?? []) {
-      mapa.set(item.id, item)
-    }
-    if (orcamentoEmEdicao) {
-      for (const linha of orcamentoEmEdicao.itens) {
-        if (!mapa.has(linha.item.id)) {
-          mapa.set(linha.item.id, linha.item)
-        }
-      }
-    }
-    return Array.from(mapa.values())
-  }, [itensAtivosData, orcamentoEmEdicao])
+  const somenteLeitura = isOrcamentoTravado(orcamentoEmEdicao)
 
   const {
     register,
@@ -172,10 +167,97 @@ export function Orcamentos() {
     name: "itens",
   })
 
+  const clienteIdSelecionado = Number(watch("cliente_id") || 0)
   const veiculoIdSelecionado = Number(watch("veiculo_id") || 0)
   const dataEmissaoWatch = watch("data_emissao")
   const validadeDiasWatch = watch("validade_dias")
   const itensWatch = watch("itens")
+
+  const { data, isLoading, isError, error, refetch } = useOrcamentos({
+    q: busca,
+    status_id: statusIdParam,
+    page,
+    per_page: 10,
+  })
+  const { data: clientesData, isLoading: carregandoClientes } = useClientes({
+    q: buscaClienteModal,
+    ativo: true,
+    page: 1,
+    per_page: 50,
+  })
+  const { data: veiculosData, isLoading: carregandoVeiculos } = useVeiculos({
+    q: buscaVeiculoModal,
+    cliente_id: clienteIdSelecionado > 0 ? clienteIdSelecionado : undefined,
+    page: 1,
+    per_page: 50,
+  })
+  const { data: itensAtivosData, isLoading: carregandoItens } = useItens({
+    q: buscaItemModal,
+    ativo: true,
+    page: 1,
+    per_page: 100,
+  })
+
+  const criarMutation = useCriarOrcamento()
+  const atualizarMutation = useAtualizarOrcamento()
+  const excluirMutation = useExcluirOrcamento()
+
+  const opcoesClientes = useMemo<Cliente[]>(() => {
+    const lista = clientesData?.items ?? []
+    if (
+      orcamentoEmEdicao &&
+      !lista.some((c) => c.id === orcamentoEmEdicao.cliente.id)
+    ) {
+      return [orcamentoEmEdicao.cliente, ...lista]
+    }
+    return lista
+  }, [clientesData, orcamentoEmEdicao])
+
+  const opcoesVeiculos = useMemo<Veiculo[]>(() => {
+    const lista = veiculosData?.items ?? []
+    if (
+      orcamentoEmEdicao?.veiculo &&
+      (!clienteIdSelecionado ||
+        orcamentoEmEdicao.cliente_id === clienteIdSelecionado) &&
+      !lista.some((v) => v.id === orcamentoEmEdicao.veiculo?.id)
+    ) {
+      return [orcamentoEmEdicao.veiculo, ...lista]
+    }
+    return lista
+  }, [veiculosData, orcamentoEmEdicao, clienteIdSelecionado])
+
+  const opcoesItens = useMemo<Item[]>(() => {
+    const mapa = new Map<number, Item>()
+    for (const item of itensAtivosData?.items ?? []) {
+      mapa.set(item.id, item)
+    }
+    if (orcamentoEmEdicao) {
+      for (const linha of orcamentoEmEdicao.itens) {
+        if (!mapa.has(linha.item.id)) {
+          mapa.set(linha.item.id, linha.item)
+        }
+      }
+    }
+    return Array.from(mapa.values())
+  }, [itensAtivosData, orcamentoEmEdicao])
+
+  const clienteSelecionado = useMemo<Cliente | null>(() => {
+    if (!clienteIdSelecionado) return null
+    return (
+      opcoesClientes.find((c) => c.id === clienteIdSelecionado) ??
+      (clienteSelecionadoCache?.id === clienteIdSelecionado
+        ? clienteSelecionadoCache
+        : null) ??
+      (orcamentoEmEdicao?.cliente.id === clienteIdSelecionado
+        ? orcamentoEmEdicao.cliente
+        : null)
+    )
+  }, [
+    clienteIdSelecionado,
+    opcoesClientes,
+    clienteSelecionadoCache,
+    orcamentoEmEdicao,
+  ])
 
   const veiculoSelecionado = useMemo<Veiculo | null>(() => {
     if (!veiculoIdSelecionado) return null
@@ -184,7 +266,7 @@ export function Orcamentos() {
       (veiculoSelecionadoCache?.id === veiculoIdSelecionado
         ? veiculoSelecionadoCache
         : null) ??
-      (orcamentoEmEdicao?.veiculo.id === veiculoIdSelecionado
+      (orcamentoEmEdicao?.veiculo?.id === veiculoIdSelecionado
         ? orcamentoEmEdicao.veiculo
         : null)
     )
@@ -210,22 +292,13 @@ export function Orcamentos() {
     0,
   )
 
-  const nomeClienteExibido = useMemo<string>(() => {
-    if (!veiculoIdSelecionado) return "-"
-    if (
-      orcamentoEmEdicao &&
-      veiculoIdSelecionado === orcamentoEmEdicao.veiculo_id
-    ) {
-      return orcamentoEmEdicao.cliente.pessoa.nome
-    }
-    return veiculoSelecionado?.cliente.pessoa.nome ?? "-"
-  }, [veiculoIdSelecionado, orcamentoEmEdicao, veiculoSelecionado])
-
   useEffect(() => {
     if (modalAberto) {
       reset(valoresIniciais(orcamentoEmEdicao))
+      setBuscaClienteModal("")
       setBuscaVeiculoModal("")
       setBuscaItemModal("")
+      setClienteSelecionadoCache(orcamentoEmEdicao?.cliente ?? null)
       setVeiculoSelecionadoCache(orcamentoEmEdicao?.veiculo ?? null)
       const cacheInicialItens: Record<number, Item> = {}
       if (orcamentoEmEdicao) {
@@ -255,13 +328,22 @@ export function Orcamentos() {
     setModalAberto(true)
   }
 
+  function irParaGerarOs(orcamento: Orcamento) {
+    setModalAberto(false)
+    navigate("/ordens-servico", { state: { orcamentoOrigem: orcamento } })
+  }
+
   async function onSubmit(valores: OrcamentoFormValues) {
+    if (somenteLeitura) return
     setErroFormulario(null)
     const validadeLimpa = valores.validade_dias.trim()
     const descLimpa = valores.descricao.trim()
+    const motorPecaLimpo = valores.motor_peca.trim()
 
     const payload: OrcamentoPayload = {
-      veiculo_id: valores.veiculo_id,
+      cliente_id: valores.cliente_id,
+      veiculo_id: valores.veiculo_id > 0 ? valores.veiculo_id : null,
+      motor_peca: motorPecaLimpo || null,
       status_id: valores.status_id,
       data_emissao: valores.data_emissao.trim(),
       validade_dias: validadeLimpa ? Number(validadeLimpa) : null,
@@ -314,7 +396,7 @@ export function Orcamentos() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="sm:col-span-2">
           <Input
-            placeholder="Buscar por número, placa ou cliente..."
+            placeholder="Buscar por número, placa, motor/peça ou cliente..."
             aria-label="Buscar orçamentos"
             value={busca}
             onChange={(e) => {
@@ -370,79 +452,104 @@ export function Orcamentos() {
             <TableHeader>
               <TableRow>
                 <TableHead>Número</TableHead>
-                <TableHead>Veículo</TableHead>
+                <TableHead>Veículo / Peça</TableHead>
                 <TableHead>Cliente</TableHead>
                 <TableHead>Emissão</TableHead>
                 <TableHead>Vencimento</TableHead>
-                {/* <TableHead>Status</TableHead> */}
+                <TableHead>Status</TableHead>
                 <TableHead>Total</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.items.map((orc) => (
-                <TableRow key={orc.id}>
-                  <TableCell className="font-mono font-medium">
-                    {orc.numero}
-                  </TableCell>
-                  <TableCell className="md:whitespace-normal">
-                    {orc.veiculo.placa} - {orc.veiculo.modelo}
-                  </TableCell>
-                  <TableCell className="md:whitespace-normal">
-                    {orc.cliente.pessoa.nome}
-                  </TableCell>
-                  <TableCell>{formatarDataIsoParaBr(orc.data_emissao)}</TableCell>
-                  <TableCell>
-                    {formatarDataIsoParaBr(orc.data_vencimento)}
-                  </TableCell>
-                  {/* <TableCell>
-                    <Badge variant="outline">
-                      {SITUACAO_AVALIACAO_LABELS[orc.status_id] ?? orc.status_id}
-                    </Badge>
-                  </TableCell> */}
-                  <TableCell className="font-medium">
-                    {formatarMoedaCentavos(orc.total)}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    <div className="flex justify-end gap-1.5">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="px-2.5"
-                        onClick={() =>
-                          window.open(
-                            `/api/orcamentos/${orc.id}/pdf`,
-                            "_blank",
-                          )
-                        }
-                        title="Baixar ou visualizar PDF do orçamento"
-                      >
-                        <FileDown className="size-3.5" />
-                        PDF
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="px-2.5"
-                        onClick={() => abrirEdicao(orc)}
-                      >
-                        Editar
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="px-2.5"
-                        onClick={() => {
-                          setErroExclusao(null)
-                          setOrcamentoParaExcluir(orc)
-                        }}
-                      >
-                        Excluir
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {data.items.map((orc) => {
+                const travado = isOrcamentoTravado(orc)
+                return (
+                  <TableRow key={orc.id}>
+                    <TableCell className="font-mono font-medium">
+                      <div>{orc.numero}</div>
+                      {orc.ordem_servico_numero && (
+                        <div className="text-xs text-muted-foreground">
+                          OS: {orc.ordem_servico_numero}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="md:whitespace-normal">
+                      {formatarVeiculoOuPeca(orc.veiculo, orc.motor_peca)}
+                    </TableCell>
+                    <TableCell className="md:whitespace-normal">
+                      {orc.cliente.pessoa.nome}
+                    </TableCell>
+                    <TableCell>
+                      {formatarDataIsoParaBr(orc.data_emissao)}
+                    </TableCell>
+                    <TableCell>
+                      {formatarDataIsoParaBr(orc.data_vencimento)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline">
+                        {SITUACAO_AVALIACAO_LABELS[orc.status_id] ??
+                          orc.status_id}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {formatarMoedaCentavos(orc.total)}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="px-2.5"
+                          onClick={() =>
+                            window.open(
+                              `/api/orcamentos/${orc.id}/pdf`,
+                              "_blank",
+                            )
+                          }
+                          title="Baixar ou visualizar PDF do orçamento"
+                        >
+                          <FileDown className="size-3.5" />
+                          PDF
+                        </Button>
+                        {podeGerarOs(orc) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="px-2.5"
+                            onClick={() => irParaGerarOs(orc)}
+                            title="Gerar ordem de serviço a partir deste orçamento"
+                          >
+                            <Wrench className="size-3.5" />
+                            Gerar OS
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="px-2.5"
+                          onClick={() => abrirEdicao(orc)}
+                        >
+                          {travado ? "Visualizar" : "Editar"}
+                        </Button>
+                        {!travado && (
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="px-2.5"
+                            onClick={() => {
+                              setErroExclusao(null)
+                              setOrcamentoParaExcluir(orc)
+                            }}
+                          >
+                            Excluir
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
 
@@ -477,12 +584,16 @@ export function Orcamentos() {
           <DialogHeader>
             <DialogTitle>
               {orcamentoEmEdicao
-                ? `Editar orçamento ${orcamentoEmEdicao.numero}`
+                ? somenteLeitura
+                  ? `Visualizar orçamento ${orcamentoEmEdicao.numero}`
+                  : `Editar orçamento ${orcamentoEmEdicao.numero}`
                 : "Novo orçamento"}
             </DialogTitle>
             <DialogDescription>
               {orcamentoEmEdicao
-                ? `Número do orçamento: ${orcamentoEmEdicao.numero}`
+                ? somenteLeitura
+                  ? `Este orçamento está aceito${orcamentoEmEdicao.ordem_servico_numero ? ` (vinculado à OS ${orcamentoEmEdicao.ordem_servico_numero})` : ""} e encontra-se travado para alterações.`
+                  : `Número do orçamento: ${orcamentoEmEdicao.numero}`
                 : "O número sequencial será gerado automaticamente ao salvar."}
             </DialogDescription>
           </DialogHeader>
@@ -494,7 +605,57 @@ export function Orcamentos() {
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="veiculo_id">Veículo</Label>
+                <Label htmlFor="cliente_id">Cliente</Label>
+                <CampoBuscaModal
+                  id="cliente_id"
+                  valorId={clienteIdSelecionado}
+                  textoSelecionado={
+                    clienteSelecionado ? clienteSelecionado.pessoa.nome : ""
+                  }
+                  placeholder="Clique na lupa para selecionar o cliente..."
+                  rotuloBotaoLupa="Pesquisar cliente"
+                  tituloModal="Selecionar cliente"
+                  descricaoModal="Busque por nome, CPF ou CNPJ e selecione o cliente do orçamento."
+                  placeholderBusca="Buscar cliente por nome, CPF ou CNPJ..."
+                  busca={buscaClienteModal}
+                  onBuscaChange={setBuscaClienteModal}
+                  carregando={carregandoClientes}
+                  disabled={somenteLeitura}
+                  mensagemVazio="Nenhum cliente encontrado."
+                  opcoes={opcoesClientes.map((cliente) => ({
+                    id: cliente.id,
+                    titulo: cliente.pessoa.nome,
+                    subtitulo: cliente.pessoa.cpf
+                      ? `CPF: ${cliente.pessoa.cpf}`
+                      : cliente.pessoa.cnpj
+                        ? `CNPJ: ${cliente.pessoa.cnpj}`
+                        : null,
+                  }))}
+                  onSelecionar={(idEscolhido) => {
+                    const achado =
+                      opcoesClientes.find((c) => c.id === idEscolhido) ?? null
+                    if (achado) setClienteSelecionadoCache(achado)
+                    setValue("cliente_id", idEscolhido, {
+                      shouldValidate: true,
+                    })
+                    if (
+                      veiculoSelecionado &&
+                      veiculoSelecionado.cliente_id !== idEscolhido
+                    ) {
+                      setVeiculoSelecionadoCache(null)
+                      setValue("veiculo_id", 0, { shouldValidate: true })
+                    }
+                  }}
+                />
+                {errors.cliente_id && (
+                  <p className="text-sm text-destructive">
+                    {errors.cliente_id.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="veiculo_id">Veículo (opcional)</Label>
                 <CampoBuscaModal
                   id="veiculo_id"
                   valorId={veiculoIdSelecionado}
@@ -503,14 +664,16 @@ export function Orcamentos() {
                       ? `${veiculoSelecionado.placa} - ${veiculoSelecionado.modelo} (${veiculoSelecionado.cliente.pessoa.nome})`
                       : ""
                   }
-                  placeholder="Clique na lupa para selecionar um veículo..."
+                  placeholder="Opcional: selecione um veículo..."
                   rotuloBotaoLupa="Pesquisar veículo"
+                  rotuloBotaoLimpar="Limpar veículo"
                   tituloModal="Selecionar veículo"
                   descricaoModal="Busque por placa, modelo ou cliente e selecione o veículo do orçamento."
                   placeholderBusca="Buscar veículo por placa, modelo ou cliente..."
                   busca={buscaVeiculoModal}
                   onBuscaChange={setBuscaVeiculoModal}
                   carregando={carregandoVeiculos}
+                  disabled={somenteLeitura}
                   mensagemVazio="Nenhum veículo encontrado."
                   opcoes={opcoesVeiculos.map((veiculo) => ({
                     id: veiculo.id,
@@ -520,10 +683,20 @@ export function Orcamentos() {
                   onSelecionar={(idEscolhido) => {
                     const achado =
                       opcoesVeiculos.find((v) => v.id === idEscolhido) ?? null
-                    if (achado) setVeiculoSelecionadoCache(achado)
+                    if (achado) {
+                      setVeiculoSelecionadoCache(achado)
+                      setClienteSelecionadoCache(achado.cliente)
+                      setValue("cliente_id", achado.cliente_id, {
+                        shouldValidate: true,
+                      })
+                    }
                     setValue("veiculo_id", idEscolhido, {
                       shouldValidate: true,
                     })
+                  }}
+                  onLimpar={() => {
+                    setVeiculoSelecionadoCache(null)
+                    setValue("veiculo_id", 0, { shouldValidate: true })
                   }}
                 />
                 {errors.veiculo_id && (
@@ -532,22 +705,23 @@ export function Orcamentos() {
                   </p>
                 )}
               </div>
+            </div>
 
-              <div className="flex flex-col gap-1.5">
-                <span
-                  id="rotulo_cliente_orcamento"
-                  className="text-sm font-medium"
-                >
-                  Cliente do orçamento
-                </span>
-                <div
-                  aria-labelledby="rotulo_cliente_orcamento"
-                  title={nomeClienteExibido}
-                  className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm"
-                >
-                  <span className="truncate">{nomeClienteExibido}</span>
-                </div>
-              </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="motor_peca">
+                Motor / Peça (obrigatório quando sem veículo)
+              </Label>
+              <Input
+                id="motor_peca"
+                disabled={somenteLeitura}
+                placeholder="Ex.: Cabeçote Fire 1.0 8v, Bloco Motor AP 1.8..."
+                {...register("motor_peca")}
+              />
+              {errors.motor_peca && (
+                <p className="text-sm text-destructive">
+                  {errors.motor_peca.message}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -556,6 +730,7 @@ export function Orcamentos() {
                 <Input
                   id="data_emissao"
                   type="date"
+                  disabled={somenteLeitura}
                   {...register("data_emissao")}
                 />
                 {errors.data_emissao && (
@@ -570,6 +745,7 @@ export function Orcamentos() {
                 <Input
                   id="validade_dias"
                   placeholder="15"
+                  disabled={somenteLeitura}
                   {...register("validade_dias")}
                 />
                 {errors.validade_dias && (
@@ -599,7 +775,8 @@ export function Orcamentos() {
                 <Label htmlFor="status_id">Status</Label>
                 <select
                   id="status_id"
-                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                  disabled={somenteLeitura}
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60"
                   {...register("status_id", { valueAsNumber: true })}
                 >
                   {Object.entries(SITUACAO_AVALIACAO_LABELS).map(
@@ -615,27 +792,33 @@ export function Orcamentos() {
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="descricao">Descrição / Observações</Label>
-              <Input id="descricao" {...register("descricao")} />
+              <Input
+                id="descricao"
+                disabled={somenteLeitura}
+                {...register("descricao")}
+              />
             </div>
 
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium">Itens do orçamento</span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    append({
-                      item_id: 0,
-                      tipo_id: TipoItem.MAO_DE_OBRA,
-                      quantidade: "1.00",
-                      valor_unitario: "0.00",
-                    })
-                  }
-                >
-                  Adicionar item
-                </Button>
+                {!somenteLeitura && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      append({
+                        item_id: 0,
+                        tipo_id: TipoItem.MAO_DE_OBRA,
+                        quantidade: "1.00",
+                        valor_unitario: "0.00",
+                      })
+                    }
+                  >
+                    Adicionar item
+                  </Button>
+                )}
               </div>
 
               {fields.map((field, index) => {
@@ -655,15 +838,17 @@ export function Orcamentos() {
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         Item #{index + 1}
                       </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => remove(index)}
-                      >
-                        Remover item
-                      </Button>
+                      {!somenteLeitura && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => remove(index)}
+                        >
+                          Remover item
+                        </Button>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
@@ -681,6 +866,7 @@ export function Orcamentos() {
                           busca={buscaItemModal}
                           onBuscaChange={setBuscaItemModal}
                           carregando={carregandoItens}
+                          disabled={somenteLeitura}
                           mensagemVazio="Nenhum item encontrado."
                           opcoes={opcoesItens.map((item) => ({
                             id: item.id,
@@ -712,7 +898,8 @@ export function Orcamentos() {
                         <Label htmlFor={`itens.${index}.tipo_id`}>Tipo</Label>
                         <select
                           id={`itens.${index}.tipo_id`}
-                          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                          disabled={somenteLeitura}
+                          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60"
                           {...register(`itens.${index}.tipo_id`, {
                             valueAsNumber: true,
                           })}
@@ -733,6 +920,7 @@ export function Orcamentos() {
                           <Input
                             id={`itens.${index}.quantidade`}
                             placeholder="1.00"
+                            disabled={somenteLeitura}
                             {...register(`itens.${index}.quantidade`)}
                           />
                           {errors.itens?.[index]?.quantidade && (
@@ -749,6 +937,7 @@ export function Orcamentos() {
                           <Input
                             id={`itens.${index}.valor_unitario`}
                             placeholder="150.00"
+                            disabled={somenteLeitura}
                             {...register(`itens.${index}.valor_unitario`)}
                           />
                           {errors.itens?.[index]?.valor_unitario && (
@@ -799,16 +988,28 @@ export function Orcamentos() {
                   PDF do orçamento
                 </Button>
               )}
+              {orcamentoEmEdicao && podeGerarOs(orcamentoEmEdicao) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => irParaGerarOs(orcamentoEmEdicao)}
+                >
+                  <Wrench className="size-4" />
+                  Gerar OS
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setModalAberto(false)}
               >
-                Cancelar
+                {somenteLeitura ? "Fechar" : "Cancelar"}
               </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? "Salvando..." : "Salvar"}
-              </Button>
+              {!somenteLeitura && (
+                <Button type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? "Salvando..." : "Salvar"}
+                </Button>
+              )}
             </DialogFooter>
           </form>
         </DialogContent>

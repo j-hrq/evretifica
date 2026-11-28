@@ -21,21 +21,27 @@ export interface ItemOrdemServico {
 export interface OrdemServico {
   id: number
   numero: string
+  orcamento_id: number | null
+  orcamento_numero: string | null
   cliente_id: number
-  veiculo_id: number
+  veiculo_id: number | null
+  motor_peca: string | null
   km_entrada: number | null
   status_id: number
   descricao: string | null
   total: number
   cliente: Cliente
-  veiculo: Veiculo
+  veiculo: Veiculo | null
   itens: ItemOrdemServico[]
   data_criacao: string
   data_alteracao: string
 }
 
 export interface OrdemServicoPayload {
-  veiculo_id: number
+  orcamento_id?: number | null
+  cliente_id: number
+  veiculo_id: number | null
+  motor_peca: string | null
   km_entrada: number | null
   status_id: number
   descricao: string | null
@@ -89,6 +95,7 @@ export function useCriarOrdemServico() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["ordens-servico"] })
+      void queryClient.invalidateQueries({ queryKey: ["orcamentos"] })
     },
   })
 }
@@ -118,6 +125,7 @@ export function useAtualizarOrdemServico() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["ordens-servico"] })
+      void queryClient.invalidateQueries({ queryKey: ["orcamentos"] })
     },
   })
 }
@@ -138,6 +146,7 @@ export function useExcluirOrdemServico() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["ordens-servico"] })
+      void queryClient.invalidateQueries({ queryKey: ["orcamentos"] })
     },
   })
 }
