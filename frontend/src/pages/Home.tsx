@@ -213,8 +213,10 @@ export function Home() {
                       </Badge>
                     </div>
                     <p className="truncate text-xs text-muted-foreground">
-                      {os.veiculo.placa} ({os.veiculo.modelo}) •{" "}
-                      {os.cliente.pessoa.nome}
+                      {os.veiculo
+                        ? `${os.veiculo.placa} (${os.veiculo.modelo})`
+                        : (os.motor_peca ?? "Sem veículo")}{" "}
+                      • {os.cliente.pessoa.nome}
                     </p>
                   </div>
                   <span className="shrink-0 font-medium">
@@ -266,8 +268,10 @@ export function Home() {
                       </Badge>
                     </div>
                     <p className="truncate text-xs text-muted-foreground">
-                      {orc.veiculo.placa} ({orc.veiculo.modelo}) •{" "}
-                      {orc.cliente.pessoa.nome}
+                      {orc.veiculo
+                        ? `${orc.veiculo.placa} (${orc.veiculo.modelo})`
+                        : (orc.motor_peca ?? "Sem veículo")}{" "}
+                      • {orc.cliente.pessoa.nome}
                     </p>
                   </div>
                   <span className="shrink-0 font-medium">

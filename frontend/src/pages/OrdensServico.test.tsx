@@ -8,56 +8,56 @@ describe("Página de Ordens de serviço", () => {
     vi.restoreAllMocks()
   })
 
-  it("valida formulário, atualiza total enquanto digita e envia ordem de serviço com km_entrada", async () => {
-    const clienteMock = {
+  const clienteMock = {
+    id: 10,
+    pessoa_id: 10,
+    ativo: true,
+    pessoa: {
       id: 10,
-      pessoa_id: 10,
-      ativo: true,
-      pessoa: {
-        id: 10,
-        nome: "Marcos Proprietário",
-        email: "marcos@exemplo.com",
-        cpf: "52998224725",
-        cnpj: null,
-        telefones: [],
-        data_criacao: "2026-10-31T12:00:00Z",
-        data_alteracao: "2026-10-31T12:00:00Z",
-      },
+      nome: "Marcos Proprietário",
+      email: "marcos@exemplo.com",
+      cpf: "52998224725",
+      cnpj: null,
+      telefones: [],
       data_criacao: "2026-10-31T12:00:00Z",
       data_alteracao: "2026-10-31T12:00:00Z",
-    }
+    },
+    data_criacao: "2026-10-31T12:00:00Z",
+    data_alteracao: "2026-10-31T12:00:00Z",
+  }
 
-    const veiculoMock = {
-      id: 8,
-      cliente_id: 10,
-      marca_id: 3,
-      modelo: "Corolla",
-      placa: "DEF2G34",
-      ano_fabricacao: 2021,
-      ano_modelo: 2022,
-      cor: "Cinza",
-      km: 75000,
-      observacao: null,
-      cliente: clienteMock,
-      marca: {
-        id: 3,
-        nome: "Toyota",
-        ativo: true,
-        data_criacao: "2026-10-31T12:00:00Z",
-        data_alteracao: "2026-10-31T12:00:00Z",
-      },
-      data_criacao: "2026-10-31T12:00:00Z",
-      data_alteracao: "2026-10-31T12:00:00Z",
-    }
-
-    const itemMock = {
-      id: 5,
-      nome: "Brunimento de cilindros",
+  const veiculoMock = {
+    id: 8,
+    cliente_id: 10,
+    marca_id: 3,
+    modelo: "Corolla",
+    placa: "DEF2G34",
+    ano_fabricacao: 2021,
+    ano_modelo: 2022,
+    cor: "Cinza",
+    km: 75000,
+    observacao: null,
+    cliente: clienteMock,
+    marca: {
+      id: 3,
+      nome: "Toyota",
       ativo: true,
       data_criacao: "2026-10-31T12:00:00Z",
       data_alteracao: "2026-10-31T12:00:00Z",
-    }
+    },
+    data_criacao: "2026-10-31T12:00:00Z",
+    data_alteracao: "2026-10-31T12:00:00Z",
+  }
 
+  const itemMock = {
+    id: 5,
+    nome: "Brunimento de cilindros",
+    ativo: true,
+    data_criacao: "2026-10-31T12:00:00Z",
+    data_alteracao: "2026-10-31T12:00:00Z",
+  }
+
+  it("valida formulário, preenche cliente ao escolher veículo, atualiza total enquanto digita e envia ordem de serviço com km_entrada", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
@@ -86,6 +86,20 @@ describe("Página de Ordens de serviço", () => {
               total: 0,
               page: 1,
               per_page: 10,
+              total_pages: 1,
+            }),
+          } as Response
+        }
+
+        if (url.startsWith("/api/clientes") && method === "GET") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [clienteMock],
+              total: 1,
+              page: 1,
+              per_page: 50,
               total_pages: 1,
             }),
           } as Response
@@ -126,8 +140,11 @@ describe("Página de Ordens de serviço", () => {
             json: async () => ({
               id: 1,
               numero: "001-2026-OS",
+              orcamento_id: null,
+              orcamento_numero: null,
               cliente_id: 10,
               veiculo_id: 8,
+              motor_peca: null,
               km_entrada: 75200,
               status_id: 1,
               descricao: "Serviço de brunimento",
@@ -172,13 +189,16 @@ describe("Página de Ordens de serviço", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nova OS" }))
 
     await waitFor(() => {
-      expect(screen.getByLabelText("Veículo")).toBeInTheDocument()
+      expect(screen.getByLabelText("Cliente")).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }))
 
     await waitFor(() => {
-      expect(screen.getByText("Veículo é obrigatório.")).toBeInTheDocument()
+      expect(screen.getByText("Cliente é obrigatório.")).toBeInTheDocument()
+      expect(
+        screen.getByText("Informe o veículo ou a identificação do motor/peça."),
+      ).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Pesquisar veículo" }))
@@ -188,7 +208,9 @@ describe("Página de Ordens de serviço", () => {
     fireEvent.click(screen.getByRole("button", { name: "Selecionar" }))
 
     await waitFor(() => {
-      expect(screen.getByText("Marcos Proprietário")).toBeInTheDocument()
+      expect(screen.getByLabelText("Cliente")).toHaveValue(
+        "Marcos Proprietário",
+      )
     })
 
     fireEvent.change(screen.getByLabelText("KM de entrada"), {
@@ -224,7 +246,10 @@ describe("Página de Ordens de serviço", () => {
         expect.objectContaining({
           method: "POST",
           body: JSON.stringify({
+            orcamento_id: null,
+            cliente_id: 10,
             veiculo_id: 8,
+            motor_peca: null,
             km_entrada: 75200,
             status_id: 1,
             descricao: "Serviço de brunimento",
