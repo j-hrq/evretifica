@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from app.models.enums import SituacaoAvaliacao, TipoItem
 from app.schemas.cliente import ClienteOutput
@@ -30,7 +30,10 @@ class ItemOrdemServicoInput(BaseModel):
 class OrdemServicoInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    veiculo_id: int = Field(gt=0)
+    orcamento_id: int | None = Field(default=None, gt=0)
+    cliente_id: int = Field(gt=0)
+    veiculo_id: int | None = Field(default=None, gt=0)
+    motor_peca: str | None = Field(default=None, max_length=150)
     km_entrada: int | None = None
     status_id: SituacaoAvaliacao = SituacaoAvaliacao.PENDENTE
     descricao: str | None = None
@@ -45,13 +48,19 @@ class OrdemServicoInput(BaseModel):
             raise ValueError("Quilometragem de entrada não pode ser negativa.")
         return v
 
-    @field_validator("descricao")
+    @field_validator("motor_peca", "descricao")
     @classmethod
-    def _normalizar_descricao(cls, v: str | None) -> str | None:
+    def _normalizar_texto_opcional(cls, v: str | None) -> str | None:
         if v is None:
             return None
         limpo = v.strip()
         return limpo if limpo else None
+
+    @model_validator(mode="after")
+    def _validar_veiculo_ou_motor_peca(self) -> "OrdemServicoInput":
+        if self.veiculo_id is None and not self.motor_peca:
+            raise ValueError("Informe o veículo ou a identificação do motor/peça.")
+        return self
 
 
 class ItemOrdemServicoOutput(BaseModel):
@@ -78,13 +87,16 @@ class OrdemServicoOutput(BaseModel):
 
     id: int
     numero: str
+    orcamento_id: int | None = None
+    orcamento_numero: str | None = None
     cliente_id: int
-    veiculo_id: int
+    veiculo_id: int | None = None
+    motor_peca: str | None = None
     km_entrada: int | None = None
     status_id: SituacaoAvaliacao
     descricao: str | None = None
     cliente: ClienteOutput
-    veiculo: VeiculoOutput
+    veiculo: VeiculoOutput | None = None
     itens: list[ItemOrdemServicoOutput] = Field(default_factory=list)
     data_criacao: datetime
     data_alteracao: datetime

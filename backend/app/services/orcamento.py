@@ -4,7 +4,7 @@ import re
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.exceptions import NaoEncontradoError
+from app.exceptions import ConflitoError, NaoEncontradoError, RegraNegocioError
 from app.models.cliente import Cliente
 from app.models.enums import SituacaoAvaliacao
 from app.models.orcamento import ItemOrcamento, Orcamento
@@ -13,6 +13,7 @@ from app.models.veiculo import Veiculo
 from app.schemas.comum import PaginacaoOutput
 from app.schemas.orcamento import OrcamentoInput, OrcamentoOutput
 from app.schemas.veiculo import normalizar_placa
+from app.services.cliente import obter_cliente
 from app.services.item import obter_item
 from app.services.numeracao import gerar_proximo_numero
 from app.services.veiculo import obter_veiculo
@@ -20,6 +21,7 @@ from app.services.veiculo import obter_veiculo
 
 def _opcoes_carregamento_orcamento():
     return (
+        joinedload(Orcamento.ordem_servico),
         joinedload(Orcamento.cliente).joinedload(Cliente.pessoa).joinedload(Pessoa.pessoa_fisica),
         joinedload(Orcamento.cliente).joinedload(Cliente.pessoa).joinedload(Pessoa.pessoa_juridica),
         joinedload(Orcamento.cliente).joinedload(Cliente.pessoa).joinedload(Pessoa.endereco),
@@ -71,7 +73,7 @@ def listar_orcamentos(
         .join(Cliente.pessoa)
         .outerjoin(Pessoa.pessoa_fisica)
         .outerjoin(Pessoa.pessoa_juridica)
-        .join(Orcamento.veiculo)
+        .outerjoin(Orcamento.veiculo)
     )
 
     if status_id is not None:
@@ -81,6 +83,7 @@ def listar_orcamentos(
         termo = f"%{q.strip()}%"
         condicoes = [
             Orcamento.numero.ilike(termo),
+            Orcamento.motor_peca.ilike(termo),
             Veiculo.placa.ilike(termo),
             Veiculo.modelo.ilike(termo),
             Pessoa.nome.ilike(termo),
@@ -122,7 +125,12 @@ def listar_orcamentos(
 
 
 def criar_orcamento(db: Session, dados: OrcamentoInput) -> Orcamento:
-    veiculo = obter_veiculo(db, dados.veiculo_id)
+    obter_cliente(db, dados.cliente_id)
+    if dados.veiculo_id is not None:
+        veiculo = obter_veiculo(db, dados.veiculo_id)
+        if veiculo.cliente_id != dados.cliente_id:
+            raise RegraNegocioError("O veículo selecionado não pertence ao cliente informado.")
+
     for linha in dados.itens:
         obter_item(db, linha.item_id)
 
@@ -130,8 +138,9 @@ def criar_orcamento(db: Session, dados: OrcamentoInput) -> Orcamento:
         numero = gerar_proximo_numero(db, "ORC", dados.data_emissao.year)
         orcamento = Orcamento(
             numero=numero,
-            cliente_id=veiculo.cliente_id,
-            veiculo_id=veiculo.id,
+            cliente_id=dados.cliente_id,
+            veiculo_id=dados.veiculo_id,
+            motor_peca=dados.motor_peca,
             status_id=int(dados.status_id),
             data_emissao=dados.data_emissao,
             validade_dias=dados.validade_dias,
@@ -157,15 +166,30 @@ def criar_orcamento(db: Session, dados: OrcamentoInput) -> Orcamento:
 
 def atualizar_orcamento(db: Session, orcamento_id: int, dados: OrcamentoInput) -> Orcamento:
     orcamento = obter_orcamento(db, orcamento_id)
-    veiculo = obter_veiculo(db, dados.veiculo_id)
+    if (
+        orcamento.status_id == int(SituacaoAvaliacao.ACEITO)
+        or orcamento.ordem_servico is not None
+    ):
+        raise ConflitoError(
+            "Não é possível editar um orçamento aceito ou que já possui ordem de serviço vinculada."
+        )
+
+    obter_cliente(db, dados.cliente_id)
+    if dados.veiculo_id is not None:
+        veiculo = obter_veiculo(db, dados.veiculo_id)
+        mesmo_vinculo_original = (
+            dados.veiculo_id == orcamento.veiculo_id and dados.cliente_id == orcamento.cliente_id
+        )
+        if veiculo.cliente_id != dados.cliente_id and not mesmo_vinculo_original:
+            raise RegraNegocioError("O veículo selecionado não pertence ao cliente informado.")
+
     for linha in dados.itens:
         obter_item(db, linha.item_id)
 
     try:
-        if dados.veiculo_id != orcamento.veiculo_id:
-            orcamento.veiculo_id = veiculo.id
-            orcamento.cliente_id = veiculo.cliente_id
-
+        orcamento.cliente_id = dados.cliente_id
+        orcamento.veiculo_id = dados.veiculo_id
+        orcamento.motor_peca = dados.motor_peca
         orcamento.status_id = int(dados.status_id)
         orcamento.data_emissao = dados.data_emissao
         orcamento.validade_dias = dados.validade_dias
@@ -194,6 +218,13 @@ def atualizar_orcamento(db: Session, orcamento_id: int, dados: OrcamentoInput) -
 
 def excluir_orcamento(db: Session, orcamento_id: int) -> None:
     orcamento = obter_orcamento(db, orcamento_id)
+    if (
+        orcamento.status_id == int(SituacaoAvaliacao.ACEITO)
+        or orcamento.ordem_servico is not None
+    ):
+        raise ConflitoError(
+            "Não é possível excluir um orçamento aceito ou que já possui ordem de serviço vinculada."
+        )
     try:
         db.delete(orcamento)
         db.commit()

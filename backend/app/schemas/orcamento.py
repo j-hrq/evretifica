@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from app.models.enums import SituacaoAvaliacao, TipoItem
 from app.schemas.cliente import ClienteOutput
@@ -36,7 +36,9 @@ class ItemOrcamentoInput(BaseModel):
 class OrcamentoInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    veiculo_id: int = Field(gt=0)
+    cliente_id: int = Field(gt=0)
+    veiculo_id: int | None = Field(default=None, gt=0)
+    motor_peca: str | None = Field(default=None, max_length=150)
     status_id: SituacaoAvaliacao = SituacaoAvaliacao.PENDENTE
     data_emissao: date = Field(default_factory=date.today)
     validade_dias: int | None = None
@@ -52,13 +54,19 @@ class OrcamentoInput(BaseModel):
             raise ValueError("Validade em dias deve ser um inteiro positivo.")
         return v
 
-    @field_validator("descricao")
+    @field_validator("motor_peca", "descricao")
     @classmethod
-    def _normalizar_descricao(cls, v: str | None) -> str | None:
+    def _normalizar_texto_opcional(cls, v: str | None) -> str | None:
         if v is None:
             return None
         limpo = v.strip()
         return limpo if limpo else None
+
+    @model_validator(mode="after")
+    def _validar_veiculo_ou_motor_peca(self) -> "OrcamentoInput":
+        if self.veiculo_id is None and not self.motor_peca:
+            raise ValueError("Informe o veículo ou a identificação do motor/peça.")
+        return self
 
 
 class ItemOrcamentoOutput(BaseModel):
@@ -86,13 +94,16 @@ class OrcamentoOutput(BaseModel):
     id: int
     numero: str
     cliente_id: int
-    veiculo_id: int
+    veiculo_id: int | None = None
+    motor_peca: str | None = None
     status_id: SituacaoAvaliacao
     data_emissao: date
     validade_dias: int | None = None
     descricao: str | None = None
+    ordem_servico_id: int | None = None
+    ordem_servico_numero: str | None = None
     cliente: ClienteOutput
-    veiculo: VeiculoOutput
+    veiculo: VeiculoOutput | None = None
     itens: list[ItemOrcamentoOutput] = Field(default_factory=list)
     data_criacao: datetime
     data_alteracao: datetime

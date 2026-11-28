@@ -545,21 +545,31 @@ def gerar_pdf_ordem_servico(os: OrdemServico, oficina: ConfiguracaoSistema | Non
     story.append(_divisor())
 
     v = os.veiculo
-    if v.ano_fabricacao and v.ano_modelo:
-        ano_formatado = f"{v.ano_fabricacao}/{v.ano_modelo}"
-    else:
-        ano_formatado = str(v.ano_modelo or v.ano_fabricacao or "-")
     status_rotulo = SITUACAO_AVALIACAO_LABELS.get(os.status_id, str(os.status_id))
     km_formatado = f"{os.km_entrada:,}".replace(",", ".") if os.km_entrada is not None else "-"
 
-    itens_veiculo = [
-        ("Marca", v.marca.nome),
-        ("Modelo", v.modelo),
-        ("Placa do veículo", v.placa),
-        ("Ano", ano_formatado),
-        ("KM de entrada", km_formatado),
-        ("Status", status_rotulo),
-    ]
+    itens_veiculo: list[tuple[str, str]] = []
+    if v is not None:
+        if v.ano_fabricacao and v.ano_modelo:
+            ano_formatado = f"{v.ano_fabricacao}/{v.ano_modelo}"
+        else:
+            ano_formatado = str(v.ano_modelo or v.ano_fabricacao or "-")
+        itens_veiculo.extend(
+            [
+                ("Marca", v.marca.nome),
+                ("Modelo", v.modelo),
+                ("Placa do veículo", v.placa),
+                ("Ano", ano_formatado),
+            ]
+        )
+    if os.motor_peca:
+        itens_veiculo.append(("Motor / Peça", os.motor_peca))
+    if v is not None or os.km_entrada is not None:
+        itens_veiculo.append(("KM de entrada", km_formatado))
+    if os.orcamento is not None:
+        itens_veiculo.append(("Orçamento", os.orcamento.numero))
+    itens_veiculo.append(("Status", status_rotulo))
+
     story.append(_montar_informacoes_basicas(itens_veiculo, estilos))
     story.append(Spacer(1, 10))
 
@@ -659,10 +669,6 @@ def gerar_pdf_orcamento(orcamento: Orcamento, oficina: ConfiguracaoSistema | Non
     story.append(_divisor())
 
     v = orcamento.veiculo
-    if v.ano_fabricacao and v.ano_modelo:
-        ano_formatado = f"{v.ano_fabricacao}/{v.ano_modelo}"
-    else:
-        ano_formatado = str(v.ano_modelo or v.ano_fabricacao or "-")
     status_rotulo = SITUACAO_AVALIACAO_LABELS.get(orcamento.status_id, str(orcamento.status_id))
 
     data_vencimento = (
@@ -672,16 +678,30 @@ def gerar_pdf_orcamento(orcamento: Orcamento, oficina: ConfiguracaoSistema | Non
     )
     validade_rotulo = f"{orcamento.validade_dias} dias" if orcamento.validade_dias else "-"
 
-    itens_orc = [
-        ("Marca", v.marca.nome),
-        ("Modelo", v.modelo),
-        ("Placa do veículo", v.placa),
-        ("Ano", ano_formatado),
-        ("Emissão", formatar_data(orcamento.data_emissao)),
-        ("Validade", validade_rotulo),
-        ("Vencimento", formatar_data(data_vencimento)),
-        ("Status", status_rotulo),
-    ]
+    itens_orc: list[tuple[str, str]] = []
+    if v is not None:
+        if v.ano_fabricacao and v.ano_modelo:
+            ano_formatado = f"{v.ano_fabricacao}/{v.ano_modelo}"
+        else:
+            ano_formatado = str(v.ano_modelo or v.ano_fabricacao or "-")
+        itens_orc.extend(
+            [
+                ("Marca", v.marca.nome),
+                ("Modelo", v.modelo),
+                ("Placa do veículo", v.placa),
+                ("Ano", ano_formatado),
+            ]
+        )
+    if orcamento.motor_peca:
+        itens_orc.append(("Motor / Peça", orcamento.motor_peca))
+    itens_orc.extend(
+        [
+            ("Emissão", formatar_data(orcamento.data_emissao)),
+            ("Validade", validade_rotulo),
+            ("Vencimento", formatar_data(data_vencimento)),
+            ("Status", status_rotulo),
+        ]
+    )
     story.append(_montar_informacoes_basicas(itens_orc, estilos))
     story.append(Spacer(1, 10))
 
