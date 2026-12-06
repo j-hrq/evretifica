@@ -1,44 +1,83 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 const BACKEND_DIR = path.join(ROOT_DIR, "backend");
+const VENV_DIR = path.join(BACKEND_DIR, ".venv");
 const FRONTEND_DIR = path.join(ROOT_DIR, "frontend");
 const IS_WIN = process.platform === "win32";
 
-function obterPythonVenv() {
-  return IS_WIN
-    ? path.join(BACKEND_DIR, ".venv", "Scripts", "python.exe")
-    : path.join(BACKEND_DIR, ".venv", "bin", "python");
+export function obterPythonVenv(venvDir = VENV_DIR, isWin = IS_WIN) {
+  if (isWin) {
+    return path.join(venvDir, "Scripts", "python.exe");
+  }
+  const python3Path = path.join(venvDir, "bin", "python3");
+  const pythonPath = path.join(venvDir, "bin", "python");
+  return existsSync(python3Path) ? python3Path : pythonPath;
 }
 
-function detectarPythonSistema() {
-  const candidatos = IS_WIN
+export function extrairVersaoPython3(saida) {
+  const match = String(saida ?? "").match(/Python\s+3\.(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+export function detectarPythonSistema(isWin = IS_WIN, spawnFn = spawnSync) {
+  const candidatos = isWin
     ? [
-        ["python", ["--version"]],
+        ["py", ["-3.12", "--version"]],
         ["py", ["-3", "--version"]],
+        ["python", ["--version"]],
         ["python3", ["--version"]],
       ]
     : [
         ["python3", ["--version"]],
+        ["python3.12", ["--version"]],
+        ["python3.13", ["--version"]],
         ["python", ["--version"]],
       ];
 
+  let versaoEncontrada = null;
   for (const [cmd, args] of candidatos) {
-    const res = spawnSync(cmd, args, { encoding: "utf-8", stdio: "pipe" });
-    if (res.status === 0 && (res.stdout.includes("Python 3.") || res.stderr.includes("Python 3."))) {
+    const res = spawnFn(cmd, args, { encoding: "utf-8", stdio: "pipe" });
+    if (res.status !== 0) {
+      continue;
+    }
+    const saida = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+    const minor = extrairVersaoPython3(saida);
+    if (minor !== null && minor >= 12) {
       const prefixArgs = args.slice(0, -1);
       return { cmd, prefixArgs };
     }
+    if (minor !== null && versaoEncontrada === null) {
+      versaoEncontrada = `3.${minor}`;
+    }
   }
 
-  console.error(
-    "Erro: Python 3.12+ não encontrado no PATH. Instale o Python em https://www.python.org/downloads/ e tente novamente.",
-  );
+  if (versaoEncontrada) {
+    console.error(
+      `Erro: Python ${versaoEncontrada} encontrado, mas o projeto exige Python 3.12+. Instale o Python 3.12+ e tente novamente.`,
+    );
+  } else {
+    console.error(
+      "Erro: Python 3.12+ não encontrado no PATH. Instale o Python em https://www.python.org/downloads/ e tente novamente.",
+    );
+  }
   process.exit(1);
+}
+
+export function venvPossuiPip(venvPython, cwd = BACKEND_DIR, spawnFn = spawnSync) {
+  if (!existsSync(venvPython)) {
+    return false;
+  }
+  const res = spawnFn(venvPython, ["-m", "pip", "--version"], {
+    cwd,
+    encoding: "utf-8",
+    stdio: "pipe",
+  });
+  return res.status === 0;
 }
 
 function executar(cmd, args, opcoes = {}) {
@@ -69,9 +108,9 @@ function executarNpm(args, cwd) {
 
 function garantirVenv() {
   const venvPython = obterPythonVenv();
-  if (!existsSync(venvPython)) {
+  if (!venvPossuiPip(venvPython)) {
     console.error(
-      "Ambiente virtual não encontrado em backend/.venv. Execute 'npm run setup' primeiro.",
+      "Ambiente virtual não encontrado ou incompleto em backend/.venv. Execute 'npm run setup' primeiro.",
     );
     process.exit(1);
   }
@@ -104,11 +143,38 @@ function executarSetup(argumentosExtras) {
   }
 
   console.log("\n=== [2/7] Verificando ambiente virtual Python (backend/.venv) ===");
-  const venvPython = obterPythonVenv();
-  if (!existsSync(venvPython)) {
+  let venvPython = obterPythonVenv();
+  if (!venvPossuiPip(venvPython)) {
+    if (existsSync(VENV_DIR)) {
+      console.log(
+        "Ambiente virtual backend/.venv está incompleto ou sem pip. Recriando...",
+      );
+      rmSync(VENV_DIR, { recursive: true, force: true });
+    }
     const py = detectarPythonSistema();
-    console.log(`Criando ambiente virtual em backend/.venv usando '${py.cmd}'...`);
-    executar(py.cmd, [...py.prefixArgs, "-m", "venv", ".venv"], { cwd: BACKEND_DIR });
+    const cmdExibicao = [py.cmd, ...py.prefixArgs].join(" ");
+    console.log(`Criando ambiente virtual em backend/.venv usando '${cmdExibicao}'...`);
+    const res = spawnSync(py.cmd, [...py.prefixArgs, "-m", "venv", ".venv"], {
+      stdio: "inherit",
+      cwd: BACKEND_DIR,
+      shell: false,
+    });
+    venvPython = obterPythonVenv();
+    if (res.error || res.status !== 0 || !venvPossuiPip(venvPython)) {
+      rmSync(VENV_DIR, { recursive: true, force: true });
+      if (res.error) {
+        console.error(`Erro ao executar '${py.cmd}': ${res.error.message}`);
+      }
+      if (!IS_WIN) {
+        console.error(
+          "\nFalha ao criar o ambiente virtual Python.\n" +
+            "No Ubuntu/Debian, instale o pacote venv com:\n" +
+            "  sudo apt install python3-venv\n" +
+            "Depois execute 'npm run setup' novamente.",
+        );
+      }
+      process.exit(res.status ?? 1);
+    }
   } else {
     console.log("Ambiente virtual backend/.venv já existe.");
   }
@@ -151,51 +217,59 @@ function executarSetup(argumentosExtras) {
   console.log("  npm run backend\n");
 }
 
-const [acao, ...argsExtras] = process.argv.slice(2);
+function executarCli(argv) {
+  const [acao, ...argsExtras] = argv;
 
-switch (acao) {
-  case "setup":
-    executarSetup(argsExtras);
-    break;
-  case "backend": {
-    const venvPython = garantirVenv();
-    executar(
-      venvPython,
-      ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", ...argsExtras],
-      { cwd: BACKEND_DIR },
-    );
-    break;
+  switch (acao) {
+    case "setup":
+      executarSetup(argsExtras);
+      break;
+    case "backend": {
+      const venvPython = garantirVenv();
+      executar(
+        venvPython,
+        ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", ...argsExtras],
+        { cwd: BACKEND_DIR },
+      );
+      break;
+    }
+    case "dev:backend": {
+      const venvPython = garantirVenv();
+      executar(
+        venvPython,
+        ["-m", "uvicorn", "app.main:app", "--reload", "--port", "8000", ...argsExtras],
+        { cwd: BACKEND_DIR },
+      );
+      break;
+    }
+    case "dev:frontend":
+      executarNpm(["run", "dev", ...argsExtras], FRONTEND_DIR);
+      break;
+    case "seed": {
+      const venvPython = garantirVenv();
+      executar(venvPython, ["-m", "app.seed", ...argsExtras], { cwd: BACKEND_DIR });
+      break;
+    }
+    case "seed:marcas": {
+      const venvPython = garantirVenv();
+      executar(venvPython, ["-m", "app.seed_marcas", ...argsExtras], { cwd: BACKEND_DIR });
+      break;
+    }
+    case "seed:massa": {
+      const venvPython = garantirVenv();
+      executar(venvPython, ["-m", "app.seed_massa_dados", ...argsExtras], { cwd: BACKEND_DIR });
+      break;
+    }
+    default:
+      console.error(
+        "Comando inválido. Comandos disponíveis: setup, backend, dev:backend, dev:frontend, seed, seed:marcas, seed:massa",
+      );
+      process.exit(1);
   }
-  case "dev:backend": {
-    const venvPython = garantirVenv();
-    executar(
-      venvPython,
-      ["-m", "uvicorn", "app.main:app", "--reload", "--port", "8000", ...argsExtras],
-      { cwd: BACKEND_DIR },
-    );
-    break;
-  }
-  case "dev:frontend":
-    executarNpm(["run", "dev", ...argsExtras], FRONTEND_DIR);
-    break;
-  case "seed": {
-    const venvPython = garantirVenv();
-    executar(venvPython, ["-m", "app.seed", ...argsExtras], { cwd: BACKEND_DIR });
-    break;
-  }
-  case "seed:marcas": {
-    const venvPython = garantirVenv();
-    executar(venvPython, ["-m", "app.seed_marcas", ...argsExtras], { cwd: BACKEND_DIR });
-    break;
-  }
-  case "seed:massa": {
-    const venvPython = garantirVenv();
-    executar(venvPython, ["-m", "app.seed_massa_dados", ...argsExtras], { cwd: BACKEND_DIR });
-    break;
-  }
-  default:
-    console.error(
-      "Comando inválido. Comandos disponíveis: setup, backend, dev:backend, dev:frontend, seed, seed:marcas, seed:massa",
-    );
-    process.exit(1);
+}
+
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  executarCli(process.argv.slice(2));
 }
